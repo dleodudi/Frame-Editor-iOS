@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Xcode build files
+build/
+DerivedData/
+*.xcarchive
+
+# Xcode user settings
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+
+# Swift Package Manager
+.build/
+.swiftpm/xcode/package.xcworkspace/xcuserdata/
+
+# Debug symbols
+*.dSYM
+*.dSYM.zip
+
+# Exported application
+*.ipa
+
+# Temporary files
+*.tmp
+*.swp
