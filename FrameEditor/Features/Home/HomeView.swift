@@ -15,6 +15,11 @@ struct HomeView: View {
     /// 또한 HomeViewModel이 @Observable이기 때문에 View에서 읽고 있는 데이터가 변경되면 화면에 반영될 수 있다
     @State private var viewModel: HomeViewModel
     
+    /// MVVM을 사용한다고 모든 상태를 ViewModel에 넣지 않아도 된다
+    /// Sheet의 표시 여부는 HomeView 내부에서만 사용하는 단순한 UI 상태이므로 @State로 관리하는 것이 적절하다
+    /// 반면 프로젝트 목록 관리, 삭제, 정력, 저장 등은 데이터와 관련된 로직이므로 ViewModel이나 별도의 저장소에서 담당하도록 구성해야 한다
+    @State private var isNewProjectSheetPresented = false
+    
     /// MockData를 ViewModel 내부에 직접 고정하지 않고 외부에서 전달할 수 있도록 설계
     /// 이를 통해 동일한 HomeView를 다양한 데이터로 테스트 가능하다
     /// 이것은 간단한 의존성 주입(Dependency Injection)의 형태다
@@ -77,7 +82,46 @@ struct HomeView: View {
             AppColors.background
                 .ignoresSafeArea()
         }
+        /// safeAreaInset은 단순히 View를 겹처서 표시하는 것이 아니라 해당 콘텐츠의 크기만큼 사용 가능한 Safe Area를 조정한다
+        /// 따라서 최근 프로젝트 목록이 길어지더라도 마지막 프로젝트가 하단 버튼에 가려지지 않는다
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            bottomActionView
+        }
+        .sheet(
+            isPresented: $isNewProjectSheetPresented
+        ) {
+            NewProjectSheet { type in
+                
+                isNewProjectSheetPresented = false
+                
+                print("New \(type.rawValue) project selected")
+                
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(AppRadius.xl)
+            .presentationBackground(AppColors.surface)
+        }
     }
+    
+}
+
+// MARK: - Components
+
+private extension HomeView {
+    
+    var bottomActionView: some View {
+        NewProjectButton {
+            isNewProjectSheetPresented = true
+        }
+        .padding(.horizontal, AppSpacing.lg)
+        .padding(.vertical, AppSpacing.sm)
+        .background(
+            AppColors.background
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+    
 }
 
 // MARK: - Preview

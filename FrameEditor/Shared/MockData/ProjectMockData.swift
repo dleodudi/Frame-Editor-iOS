@@ -27,7 +27,22 @@ enum ProjectMockData {
         ),
         
         Project(
+            name: "Town Moments",
+            type: .photo,
+            createdAt: .now.addingTimeInterval(-86400 * 2),
+            updatedAt: .now.addingTimeInterval(-86400)
+        ),
+        
+        Project(
             name: "Weekend Vlog",
+            type: .video,
+            createdAt: .now.addingTimeInterval(-86400 * 5),
+            updatedAt: .now.addingTimeInterval(-86400 * 3),
+            duration: 84
+        ),
+        
+        Project(
+            name: "Daily Vlog",
             type: .video,
             createdAt: .now.addingTimeInterval(-86400 * 5),
             updatedAt: .now.addingTimeInterval(-86400 * 3),
