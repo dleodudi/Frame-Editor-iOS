@@ -19,7 +19,7 @@ struct ProjectsView: View {
             /// 실제 LazyVStack은 화면 주변의 콘텐츠를 미리 준비할 수도 있다
             LazyVStack(spacing: AppSpacing.sm) {
                 
-                ForEach(sortedProjects) { project in
+                ForEach(viewModel.sortedProjects) { project in
                     
                     ProjectCardView(
                         project: project,
@@ -62,18 +62,6 @@ struct ProjectsView: View {
         }
         .navigationTitle("Projects")
         .navigationBarTitleDisplayMode(.inline)
-    }
-    
-}
-
-// MARK: - Display Information
-
-private extension ProjectsView {
-    
-    var sortedProjects: [Project] {
-        viewModel.projects.sorted {
-            $0.updatedAt > $1.updatedAt
-        }
     }
     
 }

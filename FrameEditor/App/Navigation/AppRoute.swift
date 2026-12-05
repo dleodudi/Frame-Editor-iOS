@@ -21,3 +21,34 @@ enum AppRoute: Hashable {
     case settings
     
 }
+
+// MARK: - Route Factory
+
+extension AppRoute {
+    
+    static func editor(
+        type: EditorType,
+        project: Project? = nil
+    ) -> AppRoute {
+        
+        switch type {
+        case .photo:
+            return .photoEditor(project: project)
+        case .video:
+            return .videoEditor(project: project)
+        }
+        
+    }
+    
+    static func editor(
+        project: Project
+    ) -> AppRoute {
+        
+        editor(
+            type: project.type,
+            project: project
+        )
+        
+    }
+    
+}

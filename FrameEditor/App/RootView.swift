@@ -61,18 +61,7 @@ private extension RootView {
             ProjectsView(
                 viewModel: homeViewModel,
                 onProjectSelected: { project in
-                    
-                    switch project.type {
-                    case .photo:
-                        navigate(
-                            .photoEditor(project: project)
-                        )
-                    case .video:
-                        navigate(
-                            .videoEditor(project: project)
-                        )
-                    }
-                    
+                    navigate(.editor(project: project))
                 }
             )
         case .settings:

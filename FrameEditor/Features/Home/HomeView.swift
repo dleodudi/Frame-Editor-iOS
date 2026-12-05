@@ -145,16 +145,12 @@ private extension HomeView {
         type: EditorType,
         project: Project? = nil
     ) {
-        switch type {
-        case .photo:
-            onNavigate(
-                .photoEditor(project: project)
+        onNavigate(
+            .editor(
+                type: type,
+                project: project
             )
-        case .video:
-            onNavigate(
-                .videoEditor(project: project)
-            )
-        }
+        )
     }
     
     func handleSheetDismiss() {

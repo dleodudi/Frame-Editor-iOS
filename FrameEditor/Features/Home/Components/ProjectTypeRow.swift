@@ -52,8 +52,8 @@ struct ProjectTypeRow: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityHint(subtitle)
+        .accessibilityLabel(type.projectTitle)
+        .accessibilityHint(type.projectSubtitle)
     }
     
 }
@@ -63,7 +63,7 @@ struct ProjectTypeRow: View {
 private extension ProjectTypeRow {
     
     var iconView: some View {
-        Image(systemName: iconName)
+        Image(systemName: type.iconName)
             .font(
                 .system(
                     size: 22,
@@ -87,11 +87,11 @@ private extension ProjectTypeRow {
             alignment: .leading,
             spacing: AppSpacing.xxs
         ) {
-            Text(title)
+            Text(type.projectTitle)
                 .font(AppTypography.headline)
                 .foregroundStyle(AppColors.primaryText)
             
-            Text(subtitle)
+            Text(type.projectSubtitle)
                 .font(AppTypography.caption)
                 .foregroundStyle(AppColors.secondaryText)
         }

@@ -32,14 +32,14 @@ final class HomeViewModel {
         self.projects = projects
     }
     
+    var sortedProjects: [Project] {
+        projects.sorted {
+            $0.updatedAt > $1.updatedAt
+        }
+    }
+    
     var recentProjects: [Project] {
-        Array(
-            projects
-                .sorted {
-                    $0.updatedAt > $1.updatedAt
-                }
-                .prefix(3)
-        )
+        Array(sortedProjects.prefix(3))
     }
     
     func deleteProject(id: UUID) {

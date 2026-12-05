@@ -47,7 +47,7 @@ struct EditorCardView: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(title)
+        .accessibilityLabel(type.editorTitle)
     }
     
 }
@@ -57,7 +57,7 @@ struct EditorCardView: View {
 private extension EditorCardView {
     
     var editorIcon: some View {
-        Image(systemName: iconName)
+        Image(systemName: type.iconName)
             .font(.system(size: 22, weight: .medium))
             .foregroundStyle(iconColor)
             .frame(width: 48, height: 48)
@@ -74,11 +74,11 @@ private extension EditorCardView {
             alignment: .leading,
             spacing: AppSpacing.xxs
         ) {
-            Text(title)
+            Text(type.editorTitle)
                 .font(AppTypography.headline)
                 .foregroundStyle(titleColor)
             
-            Text(subtitle)
+            Text(type.editorSubtitle)
                 .font(AppTypography.caption)
                 .foregroundStyle(subtitleColor)
         }
@@ -99,33 +99,6 @@ private extension EditorCardView {
 // MARK: - Style
 
 private extension EditorCardView {
-    
-    var title: String {
-        switch type {
-        case .photo:
-            return "Photo Editor"
-        case .video:
-            return "Video Editor"
-        }
-    }
-    
-    var subtitle: String {
-        switch type {
-        case .photo:
-            return "Edit your photos"
-        case .video:
-            return "Edit your videos"
-        }
-    }
-    
-    var iconName: String {
-        switch type {
-        case .photo:
-            return "photo"
-        case .video:
-            return "play.rectangle"
-        }
-    }
     
     var titleColor: Color {
         type == .photo ? .white : AppColors.primaryText

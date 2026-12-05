@@ -54,7 +54,7 @@ struct ProjectCardView: View {
 private extension ProjectCardView {
     
     var thumbnailView: some View {
-        Image(systemName: thumbnailIcon)
+        Image(systemName: project.type.thumbnailIconName)
             .font(.system(size: 26, weight: .medium))
             .foregroundStyle(AppColors.accent)
             .frame(width: 64, height: 64)
@@ -123,16 +123,12 @@ private extension ProjectCardView {
     }
     
     var projectDescription: String {
-        switch project.type {
-        case .photo:
-            return "Photo"
-        case .video:
-            guard let duration = project.duration else {
-                return "Video"
-            }
-            
-            return "Video · \(formattedDuration(duration))"
+        guard project.type == .video,
+              let duration = project.duration else {
+            return project.type.displayName
         }
+        
+        return "\(project.type.displayName) · \(formattedDuration(duration))"
     }
     
     /// 영상의 재생시간은 TimeInterval을 사용해서 초 단위로 저장하고, UI에서 읽기 쉬운 형태로 변환한다
