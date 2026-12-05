@@ -25,7 +25,7 @@ struct NewProjectSheet: View {
                 
                 headerView
                 
-//                projectTypesView
+                projectTypesView
                 
             }
             .padding(AppSpacing.lg)
