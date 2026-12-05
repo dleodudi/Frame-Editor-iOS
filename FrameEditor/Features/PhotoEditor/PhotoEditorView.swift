@@ -7,6 +7,7 @@
 
 import SwiftUI
 import PhotosUI
+import UIKit
 
 struct PhotoEditorView: View {
     
@@ -22,6 +23,8 @@ struct PhotoEditorView: View {
     /// PhotosPickerItem은 실제 이미지 자체가 아니다
     /// 사용자가 선택한 항목의 정보를 제공하고, 해당 미디어 데이터를 불러올 수 있도록 해주는 객체
     @State private var selectedPhotoItem: PhotosPickerItem?
+    
+    @State private var originalImage: UIImage?
     
     let project: Project?
     
@@ -67,7 +70,7 @@ struct PhotoEditorView: View {
             /// 선택 가능한 유형을 이미지로 제한
             matching: .images
         )
-        .onChange(of: selectedPhotoItem) { _, newItem in
+        /*.onChange(of: selectedPhotoItem) { _, newItem in
             
             guard let newItem else {
                 return
@@ -85,6 +88,18 @@ struct PhotoEditorView: View {
                 newItem.supportedContentTypes.map(\.identifier)
             )
             
+        }*/
+        /// onChange + Task의 문제점
+        ///     사용자가 마지막으로 선택한 사진은 B인데, 늦게 완료된 Task A가 originalImage를 덮어쓸 수 있다
+        ///     이러한 문제는 여러 비동기 작업의 완료 순서에 따라 결과가 달라지는 Race Condition의 한 사례다
+        ///     cf) MainActor에서 순차적으로 상태를 수정하더라도 이런 논리적인 경쟁 상태는 발생할 수 있다
+        ///         메모리에 동시에 접근하는 Data Race와는 구분해야 한다
+        /// task(id:)를 사용하면?
+        ///     SwiftUI는 id 값이 변경되면 기존 Task에 취소를 요청하고 새로운 Task를 실행한다
+        ///     단, Swift의 Task 취소는 Cooperative Cancellation(협력적 취소) 방식이다
+        ///     취소 요청이 들어왔따고 해서 실행중인 모든 코드가 강제로 즉시 종료되는 것은 아니다
+        .task(id: selectedPhotoItem) {
+            await loadSelectedPhoto()
         }
     }
     
@@ -133,7 +148,7 @@ private extension PhotoEditorView {
     var toolPanelView: some View {
         PhotoToolPanelView(
             selectedTool: selectedTool,
-            hasImage: false
+            hasImage: originalImage != nil
         )
     }
     
@@ -144,6 +159,50 @@ private extension PhotoEditorView {
                 selectedTool = tool
             }
         )
+    }
+    
+}
+
+// MARK: - Photo Loading
+
+private extension PhotoEditorView {
+    
+    @MainActor
+    func loadSelectedPhoto() async {
+        
+        guard let item = selectedPhotoItem else {
+            return
+        }
+        
+        do {
+            
+            let image = try await PhotoImageLoader.loadImage(
+                from: item
+            )
+            
+            try Task.checkCancellation()
+            
+            originalImage = image
+            
+            print("Original image updated")
+            
+        } catch is CancellationError {
+            
+            print("Photo loading cancelled")
+            
+        } catch {
+            
+            guard !Task.isCancelled else {
+                return
+            }
+            
+            print(
+                "Photo loading failed:",
+                error.localizedDescription
+            )
+            
+        }
+        
     }
     
 }
