@@ -89,6 +89,18 @@ final class PhotoEditorViewModel {
         
         do {
             
+            // 임시 테스트 코드
+            try await Task.sleep(nanoseconds: 3_000_000_000)
+            
+            throw NSError(
+                domain: "FrameEditor.Debug",
+                code: -1,
+                userInfo: [
+                    NSLocalizedDescriptionKey:
+                        "This is a test loading error."
+                ]
+            )
+            
             let image = try await PhotoImageLoader.loadImage(
                 from: item
             )

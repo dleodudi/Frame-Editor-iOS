@@ -14,6 +14,7 @@ struct PhotoEditorView: View {
     @Environment(\.dismiss)
     private var dismiss
     
+    /// 이미지 및 로딩, 오류 상태 관리
     @State private var viewModel = PhotoEditorViewModel()
     
     /// 사진 선택 화면 표시 여부
@@ -23,6 +24,12 @@ struct PhotoEditorView: View {
     /// PhotosPickerItem은 실제 이미지 자체가 아니다
     /// 사용자가 선택한 항목의 정보를 제공하고, 해당 미디어 데이터를 불러올 수 있도록 해주는 객체
     @State private var selectedPhotoItem: PhotosPickerItem?
+    
+    /// 마지막으로 로딩을 요청한 항목
+    @State private var lastPhotoItem: PhotosPickerItem?
+    
+    /// 새로운 로딩 작업을 시작하는 식별자
+    @State private var loadRequestID = UUID()
     
     let project: Project?
     
@@ -42,11 +49,13 @@ struct PhotoEditorView: View {
             historyControlsView
             
             toolPanelView
+                .disabled(viewModel.isLoading)
             
             Divider()
                 .overlay(AppColors.divider)
             
             toolBarView
+                .disabled(viewModel.isLoading)
             
         }
         .padding(.horizontal, AppSpacing.md)
@@ -99,16 +108,66 @@ struct PhotoEditorView: View {
         /*.task(id: selectedPhotoItem) {
             await loadSelectedPhoto()
         }*/
-        /// Task의 생명 주기는 View에서 관리하고, 실제 이미지 로딩과 상태 변경은 ViewModel에서 담당하는 구조
-        .task(id: selectedPhotoItem) { [selectedPhotoItem] in
-            
+        /*.task(id: selectedPhotoItem) { [selectedPhotoItem] in
+
             guard let item = selectedPhotoItem else {
+                return
+            }
+
+            await viewModel.loadPhoto(from: item)
+        }*/
+        /// 기존 .task는 ID가 변경될 때 기존 Task를 취소하고 새로운 Task를 실행한다
+        /// 동일한 PhotosPickerItem을 다시 선택해서 값이 변경되지 않는다면 새로운 작업이 실행되지 않을 수 있따
+        /// 이번에는 사진 선택 상태와 로딩 요청 상태를 분리해서 해결
+        /// 이렇게 하면 selectedPhotoItem을 다시 nil로 초기화하기 떄문에 동일한 사진을 선택해도 새로운 값 변경이 발생할 수 있다
+        /// 또한 로딩 작업은 loadRequestID를 기준으로 실행되므로 Retry 버튼에서 사진을 다시 선택할 필요도 없다
+        ///     - loadRequestID: View에서 Task 재실행
+        ///     - activeLoadID: ViewModel에서 최신 로딩 작업 검증
+        .onChange(of: selectedPhotoItem) { _, newItem in
+            
+            guard let newItem else {
+                return
+            }
+            
+            lastPhotoItem = newItem
+            
+            selectedPhotoItem = nil
+            
+            loadRequestID = UUID()
+            
+        }
+        /// Task의 생명 주기는 View에서 관리하고, 실제 이미지 로딩과 상태 변경은 ViewModel에서 담당하는 구조
+        .task(id: loadRequestID) { [lastPhotoItem] in
+            
+            guard let item = lastPhotoItem else {
                 return
             }
             
             await viewModel.loadPhto(from: item)
             
         }
+        .alert(
+            "Unable to Load Photo",
+            isPresented: isErrorPresented
+        ) {
+            
+            Button("Retry") {
+                retryPhotoLoading()
+            }
+            
+            Button("Cancel", role: .cancel) {
+                viewModel.clearError()
+            }
+            
+        } message: {
+            
+            Text(
+                viewModel.errorMessage
+                ?? "Please try again."
+            )
+            
+        }
+        
     }
     
 }
@@ -133,7 +192,13 @@ private extension PhotoEditorView {
     var canvasView: some View {
         PhotoCanvasView(
             image: viewModel.displayImage,
+            isLoading: viewModel.isLoading,
             onSelectPhoto: {
+                
+                guard !viewModel.isLoading else {
+                    return
+                }
+                
                 isPhotoPickerPresented = true
             }
         )
@@ -170,6 +235,52 @@ private extension PhotoEditorView {
                 viewModel.selectTool(tool)
             }
         )
+    }
+    
+}
+
+// MARK: - Error Handling
+
+private extension PhotoEditorView {
+    
+    /// 별도의 @State를 만들지 않는 이유는 이미 ViewModel에 오류 상태가 존재하기 떄문에
+    /// 별도의 Bool 상태를 추가하면 두 상태를 항상 일치시키는 코드가 필요해진다
+    /// 그래서 기존 오류 상태로부터 Alert 표시 여부를 계산하는 Binding을 사용했다
+    /// 이러한 설계는 Single Source of Truth(단일 진실 공급원) 원칙과 관련있다
+    var isErrorPresented: Binding<Bool> {
+        
+        /// Binding은 외부 상태에 대한 읽기와 쓰기를 연결하는 타입
+        Binding(
+            get: {
+                /// 값 읽기
+                viewModel.errorMessage != nil
+            },
+            set: { isPresented in
+                
+                /// 값 변경 처리
+                /// ViewModel의 errorMessage는 private(set)이므로 View에서 직접 수정할 수 없다
+                /// 따라서 Custom Binding의 setter에서는 다음 메서드를 호출한다
+                /// 이렇게 하면 ViewModel의 캡슐화도 유지할 수 있다
+                if !isPresented {
+                    viewModel.clearError()
+                }
+                
+            }
+        )
+        
+    }
+    
+    func retryPhotoLoading() {
+        
+        guard lastPhotoItem != nil,
+              !viewModel.isLoading else {
+            return
+        }
+        
+        viewModel.clearError()
+        
+        loadRequestID = UUID()
+        
     }
     
 }

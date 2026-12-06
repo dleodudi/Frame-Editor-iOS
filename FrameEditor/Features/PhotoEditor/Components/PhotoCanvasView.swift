@@ -20,6 +20,8 @@ struct PhotoCanvasView: View {
     /// ViewModel이 변경되면 SwiftUI가 관련 View를 다시 평가하고 새로운 이미지 값을 전달하게 된다
     let image: UIImage?
     
+    let isLoading: Bool
+    
     let onSelectPhoto: () -> Void
     
     var body: some View {
@@ -32,6 +34,22 @@ struct PhotoCanvasView: View {
                 emptyView
             }
         }
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity
+        )
+        .disabled(isLoading)
+        .overlay {
+            if isLoading {
+                PhotoLoadingView()
+            }
+        }
+        .background(AppColors.surface)
+        .clipShape(
+            RoundedRectangle(
+                cornerRadius: AppRadius.lg
+            )
+        )
     }
     
 }
@@ -186,6 +204,7 @@ private extension PhotoCanvasView {
 #Preview("Empty") {
     PhotoCanvasView(
         image: nil,
+        isLoading: false,
         onSelectPhoto: {}
     )
     .frame(height: 400)
@@ -197,6 +216,19 @@ private extension PhotoCanvasView {
 #Preview("Image") {
     PhotoCanvasView(
         image: UIImage(systemName: "photo"),
+        isLoading: false,
+        onSelectPhoto: {}
+    )
+    .frame(height: 400)
+    .padding(AppSpacing.md)
+    .background(AppColors.background)
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Loading") {
+    PhotoCanvasView(
+        image: nil,
+        isLoading: true,
         onSelectPhoto: {}
     )
     .frame(height: 400)
