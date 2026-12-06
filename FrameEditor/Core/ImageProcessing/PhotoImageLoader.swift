@@ -71,6 +71,19 @@ private extension PhotoImageLoader {
             Double(width) * Double(height) * 4
             / 1_048_576
         
+        /// Image Orientation
+        /// 아이폰을 세로로 들고 사진을 찍었다고 해서 이미지 파일 내부의 픽셀 데이터도 반드시 세로 방향으로 저장되는 것은 아니다
+        /// 이미지의 방향을 나타내는 메타데이터를 함께 저장할 수 있다
+        /// [image.imageOrientation]
+        ///     .up: 기본 방향
+        ///     .down: 180도 회전된 방향
+        ///     .left: 왼쪽 방향
+        ///     .right: 오른쪽 방향
+        ///     .upMirrored: 기본 방향 반전
+        ///     .downMirrored: 180도 방향 반전
+        ///     .leftMirrored: 왼쪽 방향 반전
+        ///     .rightMirrored: 오른쪽 방향 반전
+        /// Image(uiImage: image) 방식은 방향 정보를 반영해서 표시해주지만 CGImage는 별로도 적용되지 않기 떄문에 별도로 관리가 필요하다
         print("""
             ===== Photo Image Loaded =====
             Resolution: \(width) x \(height)

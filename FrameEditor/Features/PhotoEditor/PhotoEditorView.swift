@@ -131,9 +131,12 @@ private extension PhotoEditorView {
     }
     
     var canvasView: some View {
-        PhotoCanvasView {
-            isPhotoPickerPresented = true
-        }
+        PhotoCanvasView(
+            image: viewModel.displayImage,
+            onSelectPhoto: {
+                isPhotoPickerPresented = true
+            }
+        )
     }
     
     var historyControlsView: some View {
