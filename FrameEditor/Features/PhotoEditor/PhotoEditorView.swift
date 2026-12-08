@@ -143,7 +143,7 @@ struct PhotoEditorView: View {
                 return
             }
             
-            await viewModel.loadPhto(from: item)
+            await viewModel.loadPhoto(from: item)
             
         }
         .alert(

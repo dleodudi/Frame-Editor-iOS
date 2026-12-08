@@ -10,45 +10,48 @@ import SwiftUI
 import PhotosUI
 import UIKit
 
-enum PhotoImageLoader {
+struct PhotoImageLoader: PhotoImageLoading {
     
-    static func loadImage(
-        from item: PhotosPickerItem
+    func loadImage(
+        from source: any PhotoImageSource
     ) async throws -> UIImage {
         
-        // 1. 이미지 데이터 로딩
-        guard let data = try await item.loadTransferable(
-            type: Data.self
-        ) else {
+        // 1. 작업 시작 전 취소 여부 확인
+        try Task.checkCancellation()
+        
+        // 2. 이미지 데이터 로딩
+        guard let data = try await source.loadData() else {
             throw PhotoImageLoadingError.dataUnavailable
         }
         
-        // 2. 작업 취소 여부 확인
+        // 3. 작업 취소 여부 확인
         try Task.checkCancellation()
         
-        // 3. UIImage 생성
+        // 4. UIImage 생성
         guard let image = UIImage(data: data) else {
             throw PhotoImageLoadingError.invalidImageData
         }
         
-        // 4. 작업 취소 여부 재확인
+        // 5. 작업 취소 여부 재확인
         try Task.checkCancellation()
         
-        // 5. 디버그 정보 출력
+        // 6. 이미지 정보 출력
         #if DEBUG
-        logImageInformation(
+        Self.logImageInformation(
             image: image,
             dataSize: data.count
         )
         #endif
         
-        // 6. 이미지 반환
+        // 7. 이미지 반환
         return image
     }
     
 }
 
 // MARK: - Debug
+
+#if DEBUG
 
 private extension PhotoImageLoader {
     
@@ -97,3 +100,5 @@ private extension PhotoImageLoader {
     }
     
 }
+
+#endif

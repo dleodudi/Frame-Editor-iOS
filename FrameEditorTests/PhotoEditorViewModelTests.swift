@@ -1,0 +1,315 @@
+//
+//  PhotoEditorViewModelTests.swift
+//  FrameEditorTests
+//
+//  Created by 이머영 on 12/8/26.
+//
+
+import Foundation
+import Testing
+import UIKit
+@testable import FrameEditor
+
+@Suite("PhotoEditorViewModel Tests")
+@MainActor
+struct PhotoEditorViewModelTests {
+
+    private func makeImage(
+        color: UIColor = .red
+    ) -> UIImage {
+
+        let format = UIGraphicsImageRendererFormat()
+
+        format.scale = 1
+
+        let renderer = UIGraphicsImageRenderer(
+            size: CGSize(width: 100, height: 100),
+            format: format
+        )
+
+        return renderer.image { context in
+
+            color.setFill()
+
+            context.fill(
+                CGRect(
+                    x: 0,
+                    y: 0,
+                    width: 100,
+                    height: 100
+                )
+            )
+        }
+    }
+    
+    @Test("Initial state is empty")
+    func initialState() {
+
+        let loader = MockPhotoImageLoader(
+            results: []
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        #expect(viewModel.originalImage == nil)
+
+        #expect(viewModel.editedImage == nil)
+
+        #expect(viewModel.displayImage == nil)
+
+        #expect(viewModel.hasImage == false)
+
+        #expect(viewModel.isLoading == false)
+
+        #expect(viewModel.errorMessage == nil)
+
+        #expect(viewModel.selectedTool == .adjust)
+    }
+    
+    @Test("Photo loading succeeds")
+    func loadPhotoSuccess() async {
+
+        let image = makeImage()
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(image)]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.originalImage === image)
+
+        #expect(viewModel.displayImage === image)
+
+        #expect(viewModel.hasImage == true)
+
+        #expect(viewModel.isLoading == false)
+
+        #expect(viewModel.errorMessage == nil)
+
+        #expect(loader.loadCallCount == 1)
+    }
+    
+    @Test("Photo loading fails")
+    func loadPhotoFailure() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .failure(MockPhotoError.loadingFailed)
+            ]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.originalImage == nil)
+
+        #expect(viewModel.hasImage == false)
+
+        #expect(viewModel.isLoading == false)
+
+        #expect(
+            viewModel.errorMessage
+            == MockPhotoError.loadingFailed.localizedDescription
+        )
+
+        #expect(loader.loadCallCount == 1)
+    }
+    
+    @Test("Existing image is preserved on failure")
+    func preserveExistingImageOnFailure() async {
+
+        let originalImage = makeImage()
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(originalImage),
+                .failure(MockPhotoError.loadingFailed)
+            ]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        // 첫 번째 사진 로딩 성공
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.originalImage === originalImage)
+
+        // 두 번째 사진 로딩 실패
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.originalImage === originalImage)
+
+        #expect(viewModel.displayImage === originalImage)
+
+        #expect(viewModel.hasImage == true)
+
+        #expect(viewModel.errorMessage != nil)
+
+        #expect(viewModel.isLoading == false)
+
+        #expect(loader.loadCallCount == 2)
+    }
+    
+    @Test("Photo loading succeeds after retry")
+    func retryPhotoLoading() async {
+
+        let image = makeImage()
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .failure(MockPhotoError.loadingFailed),
+                .success(image)
+            ]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        let source = MockPhotoSource()
+
+        // 첫 번째 요청
+
+        await viewModel.loadPhoto(from: source)
+
+        #expect(viewModel.errorMessage != nil)
+
+        #expect(viewModel.hasImage == false)
+
+        // 두 번째 요청
+
+        await viewModel.loadPhoto(from: source)
+
+        #expect(viewModel.originalImage === image)
+
+        #expect(viewModel.hasImage == true)
+
+        #expect(viewModel.errorMessage == nil)
+
+        #expect(viewModel.isLoading == false)
+
+        #expect(loader.loadCallCount == 2)
+    }
+    
+    @Test("Error message can be cleared")
+    func clearError() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .failure(MockPhotoError.loadingFailed)
+            ]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.errorMessage != nil)
+
+        viewModel.clearError()
+
+        #expect(viewModel.errorMessage == nil)
+    }
+    
+    @Test("Photo loading can be cancelled")
+    func cancelPhotoLoading() async {
+
+        let image = makeImage()
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(image)],
+            delay: .seconds(60)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        let (started, continuation) =
+            AsyncStream<Void>.makeStream()
+
+        loader.onLoadStarted = {
+
+            continuation.yield(())
+
+            continuation.finish()
+        }
+
+        let task = Task {
+
+            await viewModel.loadPhoto(
+                from: MockPhotoSource()
+            )
+        }
+
+        // 실제 로더 호출이 시작될 때까지 대기
+
+        var iterator = started.makeAsyncIterator()
+
+        _ = await iterator.next()
+
+        #expect(viewModel.isLoading == true)
+
+        // 로딩 작업 취소
+
+        task.cancel()
+
+        await task.value
+
+        #expect(viewModel.isLoading == false)
+
+        #expect(viewModel.errorMessage == nil)
+
+        #expect(viewModel.originalImage == nil)
+
+        #expect(viewModel.hasImage == false)
+
+        #expect(loader.loadCallCount == 1)
+    }
+    
+    @Test(
+        "Editor tool selection",
+        arguments: PhotoEditorTool.allCases
+    )
+    func selectTool(tool: PhotoEditorTool) {
+
+        let loader = MockPhotoImageLoader(
+            results: []
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        viewModel.selectTool(tool)
+
+        #expect(viewModel.selectedTool == tool)
+    }
+    
+}

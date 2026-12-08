@@ -41,6 +41,20 @@ final class PhotoEditorViewModel {
     @ObservationIgnored
     private var activeLoadID: UUID?
     
+    private let imageLoader: any PhotoImageLoading
+    
+//    init(
+//        imageLoader: any PhotoImageLoading = PhotoImageLoader()
+//    ) {
+//        self.imageLoader = imageLoader
+//    }
+    
+    init(
+        imageLoader: (any PhotoImageLoading)? = nil
+    ) {
+        self.imageLoader = imageLoader ?? PhotoImageLoader()
+    }
+    
     // MARK: - Computed Properties
     
     var hasImage: Bool {
@@ -64,7 +78,9 @@ final class PhotoEditorViewModel {
     
     // MARK: - Photo Loading
     
-    func loadPhto(from item: PhotosPickerItem) async {
+    func loadPhoto(
+        from source: any PhotoImageSource
+    ) async {
         
         guard !Task.isCancelled else {
             return
@@ -89,20 +105,8 @@ final class PhotoEditorViewModel {
         
         do {
             
-            // 임시 테스트 코드
-            try await Task.sleep(nanoseconds: 3_000_000_000)
-            
-            throw NSError(
-                domain: "FrameEditor.Debug",
-                code: -1,
-                userInfo: [
-                    NSLocalizedDescriptionKey:
-                        "This is a test loading error."
-                ]
-            )
-            
-            let image = try await PhotoImageLoader.loadImage(
-                from: item
+            let image = try await imageLoader.loadImage(
+                from: source
             )
             
             try Task.checkCancellation()
@@ -117,15 +121,7 @@ final class PhotoEditorViewModel {
             
             editedImage = nil
             
-            #if DEBUG
-            print("Original image updated")
-            #endif
-            
         } catch is CancellationError {
-            
-            #if DEBUG
-            print("Photo loading cancelled")
-            #endif
             
         } catch {
             
