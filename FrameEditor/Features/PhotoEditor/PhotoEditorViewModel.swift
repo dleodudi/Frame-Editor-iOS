@@ -25,6 +25,8 @@ final class PhotoEditorViewModel {
     
     private(set) var editedImage: UIImage?
     
+    private(set) var adjustment: PhotoAdjustment = .identity
+    
     // MARK: - Loading State
     
     /// 앞으로 UI에서 사용할 이미지 로딩 상태를 미리 정의
@@ -70,10 +72,55 @@ final class PhotoEditorViewModel {
         displayImage != nil && !isLoading
     }
     
+    /// Reset 버튼 활성화 여부 등을 결정할 떄 사용 가능
+    var hasAdjustments: Bool {
+        
+        !adjustment.isIdentity
+        
+    }
+    
     // MARK: - Editor Actions
     
     func selectTool(_ tool: PhotoEditorTool) {
         selectedTool = tool
+    }
+    
+    // MARK: - Adjustment Actions
+    
+    func updateAdjustment(
+        _ value: Float,
+        for type: PhotoAdjustmentType
+    ) {
+        
+        guard hasImage, !isLoading else {
+            return
+        }
+        
+        adjustment.setValue(
+            value,
+            for: type
+        )
+        
+    }
+    
+    func resetAdjustment(_ type: PhotoAdjustmentType) {
+        
+        guard hasImage, !isLoading else {
+            return
+        }
+        
+        adjustment.reset(type)
+        
+    }
+    
+    func resetAllAdjustments() {
+        
+        guard hasImage, !isLoading else {
+            return
+        }
+        
+        adjustment.resetAll()
+        
     }
     
     // MARK: - Photo Loading
@@ -120,6 +167,8 @@ final class PhotoEditorViewModel {
             originalImage = image
             
             editedImage = nil
+            
+            adjustment = .identity
             
         } catch is CancellationError {
             

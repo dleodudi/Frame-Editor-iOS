@@ -312,4 +312,84 @@ struct PhotoEditorViewModelTests {
         #expect(viewModel.selectedTool == tool)
     }
     
+    @Test("New photo resets adjustment")
+    func newPhotoResetsAdjustment() async {
+
+        let firstImage = makeImage(color: .red)
+
+        let secondImage = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(firstImage),
+                .success(secondImage)
+            ]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        #expect(viewModel.hasAdjustments)
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.originalImage === secondImage)
+
+        #expect(viewModel.adjustment.isIdentity)
+
+        #expect(!viewModel.hasAdjustments)
+    }
+    
+    @Test("Failed photo loading preserves adjustment")
+    func failedLoadingPreservesAdjustment() async {
+
+        let image = makeImage()
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(image),
+                .failure(MockPhotoError.loadingFailed)
+            ]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        let previousAdjustment = viewModel.adjustment
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.originalImage === image)
+
+        #expect(viewModel.adjustment == previousAdjustment)
+
+        #expect(viewModel.hasAdjustments)
+
+        #expect(viewModel.errorMessage != nil)
+    }
+    
 }
