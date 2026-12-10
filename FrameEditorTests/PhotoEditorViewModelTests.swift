@@ -392,4 +392,153 @@ struct PhotoEditorViewModelTests {
         #expect(viewModel.errorMessage != nil)
     }
     
+    @Test("Adjustment is ignored without an image")
+    func adjustmentWithoutImage() {
+
+        let loader = MockPhotoImageLoader(
+            results: []
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        #expect(viewModel.adjustment.isIdentity)
+
+        #expect(!viewModel.hasAdjustments)
+    }
+    
+    @Test("Adjustment values are updated independently")
+    func independentAdjustmentValues() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(makeImage())
+            ]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        viewModel.updateAdjustment(
+            1.5,
+            for: .contrast
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .saturation
+        )
+
+        #expect(
+            viewModel.adjustment.brightness == 0.5
+        )
+
+        #expect(
+            viewModel.adjustment.contrast == 1.5
+        )
+
+        #expect(
+            viewModel.adjustment.saturation == 0.5
+        )
+
+        #expect(viewModel.hasAdjustments)
+    }
+    
+    @Test("Single adjustment reset preserves other values")
+    func resetSingleAdjustment() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(makeImage())
+            ]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        viewModel.updateAdjustment(
+            1.5,
+            for: .contrast
+        )
+
+        viewModel.resetAdjustment(.brightness)
+
+        #expect(
+            viewModel.adjustment.brightness == 0.0
+        )
+
+        #expect(
+            viewModel.adjustment.contrast == 1.5
+        )
+
+        #expect(viewModel.hasAdjustments)
+    }
+    
+    @Test("Reset all restores identity adjustment")
+    func resetAllAdjustmentValues() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(makeImage())
+            ]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        viewModel.updateAdjustment(
+            1.5,
+            for: .contrast
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .saturation
+        )
+
+        viewModel.resetAllAdjustments()
+
+        #expect(
+            viewModel.adjustment == .identity
+        )
+
+        #expect(!viewModel.hasAdjustments)
+    }
+    
 }

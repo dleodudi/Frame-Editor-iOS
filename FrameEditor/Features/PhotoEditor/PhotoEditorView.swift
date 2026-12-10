@@ -221,11 +221,50 @@ private extension PhotoEditorView {
         )
     }
     
+//    var toolPanelView: some View {
+//        PhotoToolPanelView(
+//            selectedTool: viewModel.selectedTool,
+//            hasImage: viewModel.hasImage
+//        )
+//    }
+    
+    @ViewBuilder
     var toolPanelView: some View {
-        PhotoToolPanelView(
-            selectedTool: viewModel.selectedTool,
-            hasImage: viewModel.hasImage
-        )
+        
+        if viewModel.selectedTool == .adjust,
+           viewModel.hasImage {
+            
+            PhotoAdjustmentPanelView(
+                adjustment: viewModel.adjustment,
+                onValueChanged: { value, type in
+                    
+                    viewModel.updateAdjustment(
+                        value,
+                        for: type
+                    )
+                    
+                },
+                onReset: { type in
+                    
+                    viewModel.resetAdjustment(type)
+                    
+                },
+                onResetAll: {
+                    
+                    viewModel.resetAllAdjustments()
+                    
+                }
+            )
+            
+        } else {
+            
+            PhotoToolPanelView(
+                selectedTool: viewModel.selectedTool,
+                hasImage: viewModel.hasImage
+            )
+            
+        }
+        
     }
     
     var toolBarView: some View {
