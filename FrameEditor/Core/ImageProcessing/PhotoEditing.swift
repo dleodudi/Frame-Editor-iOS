@@ -10,7 +10,7 @@ import UIKit
 
 /// PhotoImageLoader를 구현하면서 Dependency Injection을 적용한 것처럼 동일한 설계 방식 사용
 /// 이렇게 하면 나중에 Core Image 기반 엔진을 Metal 기반 엔진으로 변경하더라도 ViewModel의 의존성 구조를 유지할 수 있다
-protocol PhotoEditing: Sendable {
+nonisolated protocol PhotoEditing: Sendable {
     
     func render(
         image: UIImage,

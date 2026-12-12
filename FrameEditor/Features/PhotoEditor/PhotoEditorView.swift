@@ -167,6 +167,35 @@ struct PhotoEditorView: View {
             )
             
         }
+        .alert(
+            "Unable to Render Photo",
+            isPresented: isRenderingErrorPresented
+        ) {
+            
+            Button("Retry") {
+                
+                viewModel.retryRendering()
+                
+            }
+            
+            Button("Cancel", role: .cancel) {
+                
+                viewModel.clearRenderingError()
+                
+            }
+            
+        } message: {
+            
+            Text(
+                viewModel.renderingErrorMessage ?? "Please try again."
+            )
+            
+        }
+        .onDisappear {
+            
+            viewModel.cancelRendering()
+            
+        }
         
     }
     
@@ -190,6 +219,7 @@ private extension PhotoEditorView {
     }
     
     var canvasView: some View {
+        
         PhotoCanvasView(
             image: viewModel.displayImage,
             isLoading: viewModel.isLoading,
@@ -202,6 +232,19 @@ private extension PhotoEditorView {
                 isPhotoPickerPresented = true
             }
         )
+        .overlay(alignment: .topLeading) {
+            
+            if viewModel.isRendering,
+               !viewModel.isLoading {
+                
+                renderingIndicatorView
+                    .padding(AppSpacing.sm)
+                    .allowsHitTesting(false)
+                
+            }
+            
+        }
+        
     }
     
     var historyControlsView: some View {
@@ -276,6 +319,33 @@ private extension PhotoEditorView {
         )
     }
     
+    var renderingIndicatorView: some View {
+        
+        HStack(spacing: AppSpacing.xs) {
+            
+            ProgressView()
+                .controlSize(.small)
+                .tint(AppColors.accent)
+            
+            Text("Rendering...")
+                .font(AppTypography.small)
+                .foregroundStyle(
+                    AppColors.secondaryText
+                )
+            
+        }
+        .padding(.horizontal, AppSpacing.sm)
+        .padding(.vertical, AppSpacing.xs)
+        .background(AppColors.card)
+        .clipShape(
+            RoundedRectangle(
+                cornerRadius: AppRadius.sm
+            )
+        )
+        .accessibilityLabel("Rendering photo")
+        
+    }
+    
 }
 
 // MARK: - Error Handling
@@ -302,6 +372,29 @@ private extension PhotoEditorView {
                 /// 이렇게 하면 ViewModel의 캡슐화도 유지할 수 있다
                 if !isPresented {
                     viewModel.clearError()
+                }
+                
+            }
+        )
+        
+    }
+    
+    var isRenderingErrorPresented: Binding<Bool> {
+        
+        Binding(
+            get: {
+                
+                viewModel.renderingErrorMessage != nil
+                && viewModel.errorMessage == nil
+                && !viewModel.isLoading
+                
+            },
+            set: { isPresented in
+                
+                if !isPresented {
+                    
+                    viewModel.clearRenderingError()
+                    
                 }
                 
             }

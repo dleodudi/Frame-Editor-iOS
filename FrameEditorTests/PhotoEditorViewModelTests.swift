@@ -541,4 +541,289 @@ struct PhotoEditorViewModelTests {
         #expect(!viewModel.hasAdjustments)
     }
     
+    @Test("Adjustment renders edited image")
+    func rendersEditedImage() async {
+
+        let original = makeImage(color: .red)
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.originalImage === original)
+
+        #expect(viewModel.editedImage === edited)
+
+        #expect(viewModel.displayImage === edited)
+
+        #expect(!viewModel.isRendering)
+
+        #expect(viewModel.renderingErrorMessage == nil)
+
+        let callCount = await engine.renderCallCount
+
+        #expect(callCount == 1)
+    }
+    
+    @Test("Rendering always uses original image")
+    func rendersFromOriginalImage() async {
+
+        let original = makeImage(color: .red)
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.3,
+            for: .brightness
+        )
+
+        await viewModel.waitForRendering()
+
+        viewModel.updateAdjustment(
+            1.5,
+            for: .contrast
+        )
+
+        await viewModel.waitForRendering()
+
+        let images = await engine.receivedImages
+
+        #expect(images.count == 2)
+
+        #expect(
+            images.allSatisfy {
+                $0 === original
+            }
+        )
+    }
+    
+    @Test("Only latest pending adjustment is rendered")
+    func rendersLatestAdjustment() async {
+
+        let original = makeImage()
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .milliseconds(80)
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.1,
+            for: .brightness
+        )
+
+        viewModel.updateAdjustment(
+            0.2,
+            for: .brightness
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        await viewModel.waitForRendering()
+
+        let adjustments =
+            await engine.receivedAdjustments
+
+        #expect(adjustments.count == 1)
+
+        #expect(
+            adjustments.last?.brightness == 0.5
+        )
+
+        #expect(
+            viewModel.adjustment.brightness == 0.5
+        )
+
+        #expect(!viewModel.isRendering)
+    }
+    
+    @Test("Reset all restores original image immediately")
+    func resetRestoresOriginalImage() async {
+
+        let original = makeImage(color: .red)
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.displayImage === edited)
+
+        viewModel.resetAllAdjustments()
+
+        #expect(viewModel.adjustment.isIdentity)
+
+        #expect(viewModel.editedImage == nil)
+
+        #expect(viewModel.displayImage === original)
+
+        #expect(!viewModel.isRendering)
+
+        let callCount = await engine.renderCallCount
+
+        #expect(callCount == 1)
+    }
+    
+    @Test("Cancelled rendering does not update image")
+    func cancelsRendering() async {
+
+        let original = makeImage()
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .seconds(1)
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        #expect(viewModel.isRendering)
+
+        viewModel.cancelRendering()
+
+        #expect(!viewModel.isRendering)
+
+        #expect(viewModel.editedImage == nil)
+
+        #expect(viewModel.displayImage === original)
+
+        #expect(viewModel.renderingErrorMessage == nil)
+    }
+    
+    @Test("Rendering failure preserves original image")
+    func renderingFailure() async {
+
+        let original = makeImage()
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(),
+            shouldFail: true
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.originalImage === original)
+
+        #expect(viewModel.displayImage === original)
+
+        #expect(viewModel.editedImage == nil)
+
+        #expect(viewModel.renderingErrorMessage != nil)
+
+        #expect(!viewModel.isRendering)
+    }
+    
 }
