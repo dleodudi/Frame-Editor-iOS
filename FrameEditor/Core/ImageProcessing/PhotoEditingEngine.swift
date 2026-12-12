@@ -44,20 +44,19 @@ actor PhotoEditingEngine: PhotoEditing {
     
     func render(
         image: UIImage,
-        adjustment: PhotoAdjustment
+        state: PhotoEditState
     ) async throws -> UIImage {
-        
-        // 1. 작업 취소 여부 확인
         
         try Task.checkCancellation()
         
-        // 2. 편집 설정이 없다면 원본 반환
+        // 1. Identity 최적화
         
-        guard !adjustment.isIdentity else {
+        guard !state.isIdentity else {
+            
             return image
         }
         
-        // 3. UIImage -> CIImage
+        // 2. 원본 이미지 준비
         
         /// UIImage는 내부적으로 CGImage 또는 CIImage를 기반으로 생성될 수 있다
         /// image.cgImage 만 확인하는 방식으로 구현하면 CIImage를 기반으로 생성된 UIImage를 처리하지 못할 수 있다
@@ -67,27 +66,32 @@ actor PhotoEditingEngine: PhotoEditing {
         
         try Task.checkCancellation()
         
-        // 4. 이미지 필터 적용
+        // 3. Adjustment 적용
         
-        let outputImage = try applyAdjustments(
+        let adjustedImage = try applyAdjustments(
             to: inputImage,
-            adjustment: adjustment
+            adjustment: state.adjustment
         )
         
         try Task.checkCancellation()
         
-        // 5. 실제 이미지 렌더링
+        // 4. Filter 적용
+        
+        let filteredImage = try applyFilter(
+            to: adjustedImage,
+            filter: state.filter
+        )
+        
+        try Task.checkCancellation()
+        
+        // 5. 최종 이미지 렌더링
         
         let renderedImage = try makeRenderedImage(
-            from: outputImage,
+            from: filteredImage,
             scale: image.scale
         )
         
-        // 6. 작업 취소 여부 재확인
-        
         try Task.checkCancellation()
-        
-        // 7. 편집된 이미지 반환
         
         return renderedImage
         
@@ -137,6 +141,10 @@ private extension PhotoEditingEngine {
         to image: CIImage,
         adjustment: PhotoAdjustment
     ) throws -> CIImage {
+        
+        guard !adjustment.isIdentity else {
+            return image
+        }
         
         let filter = CIFilter.colorControls()
         
@@ -197,6 +205,181 @@ private extension PhotoEditingEngine {
             scale: scale,
             orientation: .up
         )
+        
+    }
+    
+}
+
+// MARK: - Photo Filter
+
+private extension PhotoEditingEngine {
+    
+    func applyFilter(
+        to image: CIImage,
+        filter: PhotoFilter
+    ) throws -> CIImage {
+        
+        switch filter {
+            
+        case .original:
+            return image
+            
+        case .mono:
+            return try applyMono(to: image)
+            
+        case .sepia:
+            return try applySepia(to: image)
+            
+        case .vivid:
+            return try applyVivid(to: image)
+            
+        case .cool:
+            return try applyTemperature(
+                to: image,
+                targetTemperature: 7500,
+                preset: .cool
+            )
+            
+        case .warm:
+            return try applyTemperature(
+                to: image,
+                targetTemperature: 4500,
+                preset: .warm
+            )
+            
+        case .noir:
+            return try applyNoir(to: image)
+            
+        case .fade:
+            return try applyFade(to: image)
+            
+        }
+        
+    }
+    
+    func applyMono(
+        to image: CIImage
+    ) throws -> CIImage {
+        
+        let filter = CIFilter.photoEffectMono()
+        
+        filter.inputImage = image
+        
+        guard let outputImage = filter.outputImage else {
+            
+            throw PhotoEditingError.presetOutputUnavailable(.mono)
+            
+        }
+        
+        return outputImage
+        
+    }
+    
+    func applySepia(
+        to image: CIImage
+    ) throws -> CIImage {
+        
+        let filter = CIFilter.sepiaTone()
+        
+        filter.inputImage = image
+        
+        filter.intensity = 0.85
+        
+        guard let outputImage = filter.outputImage else {
+            throw PhotoEditingError.presetOutputUnavailable(.sepia)
+        }
+        
+        return outputImage
+        
+    }
+    
+    func applyVivid(
+        to image: CIImage
+    ) throws -> CIImage {
+
+        let filter = CIFilter.colorControls()
+
+        filter.inputImage = image
+
+        filter.brightness = 0.0
+
+        filter.contrast = 1.15
+
+        filter.saturation = 1.4
+
+        guard let outputImage = filter.outputImage else {
+
+            throw PhotoEditingError
+                .presetOutputUnavailable(.vivid)
+        }
+
+        return outputImage
+        
+    }
+    
+    func applyTemperature(
+        to image: CIImage,
+        targetTemperature: CGFloat,
+        preset: PhotoFilter
+    ) throws -> CIImage {
+
+        let filter = CIFilter.temperatureAndTint()
+
+        filter.inputImage = image
+
+        filter.neutral = CIVector(
+            x: 6500,
+            y: 0
+        )
+
+        filter.targetNeutral = CIVector(
+            x: targetTemperature,
+            y: 0
+        )
+
+        guard let outputImage = filter.outputImage else {
+
+            throw PhotoEditingError
+                .presetOutputUnavailable(preset)
+        }
+
+        return outputImage
+        
+    }
+    
+    func applyNoir(
+        to image: CIImage
+    ) throws -> CIImage {
+
+        let filter = CIFilter.photoEffectNoir()
+
+        filter.inputImage = image
+
+        guard let outputImage = filter.outputImage else {
+
+            throw PhotoEditingError
+                .presetOutputUnavailable(.noir)
+        }
+
+        return outputImage
+        
+    }
+    
+    func applyFade(
+        to image: CIImage
+    ) throws -> CIImage {
+
+        let filter = CIFilter.photoEffectFade()
+
+        filter.inputImage = image
+
+        guard let outputImage = filter.outputImage else {
+
+            throw PhotoEditingError
+                .presetOutputUnavailable(.fade)
+        }
+
+        return outputImage
         
     }
     
