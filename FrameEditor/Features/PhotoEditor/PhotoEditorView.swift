@@ -271,7 +271,7 @@ private extension PhotoEditorView {
 //        )
 //    }
     
-    @ViewBuilder
+    /*@ViewBuilder
     var toolPanelView: some View {
         
         if viewModel.selectedTool == .adjust,
@@ -305,6 +305,35 @@ private extension PhotoEditorView {
                 selectedTool: viewModel.selectedTool,
                 hasImage: viewModel.hasImage
             )
+            
+        }
+        
+    }*/
+    
+    @ViewBuilder
+    var toolPanelView: some View {
+        
+        if viewModel.hasImage {
+            
+            switch viewModel.selectedTool {
+                
+            case .adjust:
+                
+                adjustmentPanelView
+                
+            case .filters:
+                
+                filterPanelView
+                
+            case .crop, .rotate:
+                
+                placeholderPanelView
+                
+            }
+            
+        } else {
+            
+            placeholderPanelView
             
         }
         
@@ -343,6 +372,55 @@ private extension PhotoEditorView {
             )
         )
         .accessibilityLabel("Rendering photo")
+        
+    }
+    
+    var adjustmentPanelView: some View {
+
+        PhotoAdjustmentPanelView(
+            adjustment: viewModel.adjustment,
+            onValueChanged: { value, type in
+
+                viewModel.updateAdjustment(
+                    value,
+                    for: type
+                )
+            },
+            onReset: { type in
+
+                viewModel.resetAdjustment(type)
+            },
+            onResetAll: {
+
+                viewModel.resetAllAdjustments()
+            }
+        )
+        
+    }
+    
+    var filterPanelView: some View {
+
+        PhotoFilterPanelView(
+            selectedFilter: viewModel.selectedFilter,
+            originalImage: viewModel.originalImage,
+            onFilterSelected: { filter in
+
+                viewModel.selectFilter(filter)
+            },
+            onReset: {
+
+                viewModel.resetFilter()
+            }
+        )
+        
+    }
+    
+    var placeholderPanelView: some View {
+
+        PhotoToolPanelView(
+            selectedTool: viewModel.selectedTool,
+            hasImage: viewModel.hasImage
+        )
         
     }
     
