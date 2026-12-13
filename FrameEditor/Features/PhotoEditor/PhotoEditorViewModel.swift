@@ -25,7 +25,11 @@ final class PhotoEditorViewModel {
     
     private(set) var editedImage: UIImage?
     
-    private(set) var adjustment: PhotoAdjustment = .identity
+//    private(set) var adjustment: PhotoAdjustment = .identity
+    private(set) var editState: PhotoEditState = .identity
+    
+    /// 마지막으로 렌더링 성공한 상태 저장
+    private(set) var lastRenderedState: PhotoEditState?
     
     // MARK: - Loading State
     
@@ -93,20 +97,54 @@ final class PhotoEditorViewModel {
     }
     
     var canExport: Bool {
-        displayImage != nil
+        
+        hasImage
         && !isLoading
         && !isRendering
         && renderingErrorMessage == nil
-        && (
-            adjustment.isIdentity
-            || editedImage != nil
-        )
+        && isPreviewUpToDate
+        
+    }
+    
+    /// adjustment를 완전히 제거하면 기존 UI 코드까지 수정해야 한다
+    /// 하지만 computed Property로 유지하면 내부 상태 관리 구조가 변경되더라도 기존 View에서는 동일한 방식으로 접근할 수 있다
+    /// 이렇게 하면 데이터는 한 곳에서 관리하면 서 기존 인터페이스를 유지할 수 있다
+    var adjustment: PhotoAdjustment {
+        editState.adjustment
+    }
+    
+    var selectedFilter: PhotoFilter {
+        editState.filter
     }
     
     /// Reset 버튼 활성화 여부 등을 결정할 떄 사용 가능
     var hasAdjustments: Bool {
+//        !adjustment.isIdentity
+        !editState.adjustment.isIdentity
         
-        !adjustment.isIdentity
+    }
+    
+    var hasFilter: Bool {
+        !editState.filter.isIdentity
+    }
+    
+    var hasEdits: Bool {
+        !editState.isIdentity
+    }
+    
+    var isPreviewUpToDate: Bool {
+        
+        guard hasImage else {
+            
+            return false
+        }
+        
+        if editState.isIdentity {
+            
+            return editedImage == nil
+        }
+        
+        return editedImage != nil && lastRenderedState == editState
         
     }
     
@@ -127,9 +165,9 @@ final class PhotoEditorViewModel {
             return
         }
         
-        let previousAdjustment = adjustment
+        let previousState = editState
         
-        adjustment.setValue(
+        editState.updateAdjustment(
             value,
             for: type
         )
@@ -137,7 +175,7 @@ final class PhotoEditorViewModel {
         /// 변경 전과 변경 후의 PhotoAdjustment를 비교하고 있다
         /// 실제 설정값이 변경되지 않았다면 새로운 렌더링을 요청하지 않는다
         /// ex) Clamping으로 인해 이미 최대값인 상태에서 더 큰 값이 전달되더라도 렌더링을 다시 실행할 필요가 없다
-        guard previousAdjustment != adjustment else {
+        guard previousState != editState else {
             
             return
         }
@@ -161,7 +199,15 @@ final class PhotoEditorViewModel {
             return
         }
         
-        adjustment = .identity
+        let previousState = editState
+        
+        /// editState = .identity 로 하면 사용자가 선택한 필터까지 초기화 되기 떄문에 변경
+        editState.resetAllAdjustments()
+        
+        guard previousState != editState else {
+            
+            return
+        }
         
         requestRendering()
         
@@ -202,7 +248,7 @@ final class PhotoEditorViewModel {
                 if !Task.isCancelled,
                    errorMessage != nil,
                    hasImage,
-                   !adjustment.isIdentity {
+                   !isPreviewUpToDate {
                     
                     requestRendering()
                 }
@@ -227,9 +273,24 @@ final class PhotoEditorViewModel {
             
             editedImage = nil
             
-            adjustment = .identity
+//            adjustment = .identity
+            editState = .identity
+            
+            lastRenderedState = .identity
+            
+            #if DEBUG
+            
+            print("Original image updated")
+            
+            #endif
             
         } catch is CancellationError {
+            
+            #if DEBUG
+            
+            print("Photo loading cancelled")
+            
+            #endif
             
         } catch {
             
@@ -241,10 +302,12 @@ final class PhotoEditorViewModel {
             errorMessage = error.localizedDescription
             
             #if DEBUG
+            
             print(
                 "Photo loading failed:",
                 error.localizedDescription
             )
+            
             #endif
             
         }
@@ -269,8 +332,7 @@ final class PhotoEditorViewModel {
         
         // 2. 렌더링 가능 여부 확인
         
-        guard let originalImage,
-              !isLoading else {
+        guard let originalImage, !isLoading else {
             
             return
         }
@@ -278,12 +340,25 @@ final class PhotoEditorViewModel {
         // 3. Identity 최적화
         /// 모든 편집 설정이 기본값이라면 굳이 Core Image 엔진을 호출할 필요가 없다
         /// 기존 displayImage의 구현 덕분에 editedImage를 nil로 변경하는 것만으로 원본 이미지가 표시된다
-        guard !adjustment.isIdentity else {
+//        guard !adjustment.isIdentity else {
+//            
+//            editedImage = nil
+//            
+//            return
+//        }
+        // MARK: - Identity Optimization
+        
+        guard !editState.isIdentity else {
             
             editedImage = nil
             
+            lastRenderedState = .identity
+            
             return
+            
         }
+        
+        // MARK: - Rendering Snapshot
         
         // 4. 현재 요청 데이터 저장
         /// 현재 렌더링 요청에서 사용할 데이터를 미리 저장하는 부분이다
@@ -292,7 +367,13 @@ final class PhotoEditorViewModel {
         /// 각 요청이 자신에게 해당하는 편집 설정값을 독립적으로 유지하게 하는 것이다
         let renderID = UUID()
         
-        let currentAdjustment = adjustment
+//        let currentAdjustment = adjustment
+        /// [Snapshot이 중요한 이유]
+        /// 사용자가 필터를 빠르게 변경한다고 가정하면
+        /// 각 Task는 생성될 때의 편집 상태를 독립적으로 가지고 있다
+        /// PhotoEditState는 Struct 이기 때문에 이후 editState가 변경되더라도 이미 캡처한 currentState는 변경되지 않는다
+        /// 이를 통히 비동기 작업 도중 편집 설정이 변경되어 발생하는 논리적인 상태 불일치를 방지할 수 있다
+        let currentState = editState
         
         let engine = editingEngine
         
@@ -301,6 +382,8 @@ final class PhotoEditorViewModel {
         activeRenderID = renderID
         
         isRendering = true
+        
+        // MARK: - Rendering Task
         
         // 5. 비동기 렌더링 작업 생성
         /// PhotoEditorViewModeldms @MainActor로 선언되어 있다
@@ -347,22 +430,28 @@ final class PhotoEditorViewModel {
                 
                 let result = try await engine.render(
                     image: originalImage,
-                    adjustment: currentAdjustment
+                    state: currentState
                 )
                 
                 try Task.checkCancellation()
                 
                 // 8. 최신 요청 검증
-                
+                /// let self: ViewModel이 존재하는지 확인
+                /// activeRenderId == renderID: 최신 렌더링 요청인지 확인
+                /// editState == currentState: 현재 편집 상태와 요청 상태가 일치하는지 확인
                 guard let self,
-                      self.activeRenderID == renderID else {
+                      self.activeRenderID == renderID,
+                      self.editState == currentState else {
                     
                     return
                 }
                 
                 // 9. 편집 결과 확인
-                
+                /// 반드시 렌더링이 성공하고 검증까지 통과한 이후에 갱신해야 한다
+                /// 렌더링 요청 시점에 lastREnderedState를 갱신하면 실제 이미지가 생성되지 않았는데도 최신 상태로 판단할 수 있기 떄문이다
                 self.editedImage = result
+                
+                self.lastRenderedState = currentState
                 
             } catch is CancellationError {
                 
@@ -424,5 +513,57 @@ final class PhotoEditorViewModel {
         await renderingTask?.value
         
     }
+    
+    // MARK: - Filter
+
+    func selectFilter(
+        _ filter: PhotoFilter
+    ) {
+        
+        /// 사진이 없는 상태나 사진을 로딩하는 중에 필터를 적용하지 못하도록 방지
+        guard hasImage, !isLoading else {
+            
+            return
+        }
+        
+        /// 이미 선택된 필터를 다시 선택했을 때 불필요한 렌더링을 방지
+        guard editState.filter != filter else {
+            
+            return
+        }
+        
+        /// 편집 상태를 변경하고 렌더링을 요청
+        /// 여기서 !isRendering을 guard 조건에 추가하지 않은 것도 의도적인 설계다
+        /// 렌더링 중에도 사용자가 다른 필터를 선택할 수 있어야 하기 떄문이다. 기존 작업은 취소하고 새로운 편집 상태로 렌더링하면 된다
+        editState.selectFilter(filter)
+        
+        requestRendering()
+        
+    }
+    
+    func resetFilter() {
+        
+        selectFilter(.original)
+        
+    }
+    
+    func resetAllEdits() {
+        
+        guard hasImage, !isLoading else {
+            
+            return
+        }
+        
+        guard !editState.isIdentity else {
+            
+            return
+        }
+        
+        editState.resetAll()
+        
+        requestRendering()
+        
+    }
+
     
 }

@@ -826,4 +826,621 @@ struct PhotoEditorViewModelTests {
         #expect(!viewModel.isRendering)
     }
     
+    @Test("Filter cannot be selected without an image")
+    func filterWithoutImage() async {
+
+        let viewModel = PhotoEditorViewModel()
+
+        viewModel.selectFilter(.sepia)
+
+        #expect(viewModel.selectedFilter == .original)
+
+        #expect(viewModel.editState.isIdentity)
+
+        #expect(!viewModel.hasFilter)
+
+        #expect(!viewModel.isRendering)
+    }
+    
+    @Test("Selecting filter renders edited image")
+    func rendersSelectedFilter() async {
+
+        let original = makeImage(color: .red)
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.selectedFilter == .sepia)
+
+        #expect(viewModel.hasFilter)
+
+        #expect(viewModel.hasEdits)
+
+        #expect(viewModel.editedImage === edited)
+
+        #expect(viewModel.originalImage === original)
+
+        #expect(viewModel.lastRenderedState == viewModel.editState)
+
+        #expect(viewModel.isPreviewUpToDate)
+
+        #expect(viewModel.canExport)
+
+        let states = await engine.receivedStates
+
+        #expect(states.count == 1)
+
+        #expect(states.last?.filter == .sepia)
+    }
+    
+    @Test("Rendering receives combined edit state")
+    func rendersCombinedEditState() async {
+
+        let original = makeImage(color: .red)
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        await viewModel.waitForRendering()
+
+        let states = await engine.receivedStates
+
+        #expect(states.last?.adjustment.brightness == 0.5)
+
+        #expect(states.last?.filter == .sepia)
+
+        #expect(viewModel.adjustment.brightness == 0.5)
+
+        #expect(viewModel.selectedFilter == .sepia)
+
+        #expect(viewModel.isPreviewUpToDate)
+    }
+    
+    @Test("Selecting same filter avoids redundant rendering")
+    func avoidsDuplicateFilterRendering() async {
+
+        let original = makeImage()
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectFilter(.mono)
+
+        await viewModel.waitForRendering()
+
+        viewModel.selectFilter(.mono)
+
+        await viewModel.waitForRendering()
+
+        let count = await engine.renderCallCount
+
+        #expect(count == 1)
+    }
+    
+    @Test("Rapid filter changes render latest state")
+    func rendersLatestFilter() async {
+
+        let original = makeImage()
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .milliseconds(80)
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectFilter(.mono)
+
+        viewModel.selectFilter(.sepia)
+
+        viewModel.selectFilter(.vivid)
+
+        await viewModel.waitForRendering()
+
+        let states = await engine.receivedStates
+
+        #expect(states.count == 1)
+
+        #expect(states.last?.filter == .vivid)
+
+        #expect(viewModel.selectedFilter == .vivid)
+
+        #expect(viewModel.lastRenderedState?.filter == .vivid)
+    }
+    
+    @Test("Reset filter preserves adjustments")
+    func resetFilterPreservesAdjustments() async {
+
+        let original = makeImage()
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        await viewModel.waitForRendering()
+
+        viewModel.resetFilter()
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.selectedFilter == .original)
+
+        #expect(viewModel.adjustment.brightness == 0.5)
+
+        #expect(viewModel.hasAdjustments)
+
+        #expect(!viewModel.hasFilter)
+
+        #expect(viewModel.hasEdits)
+
+        let states = await engine.receivedStates
+
+        #expect(states.last?.filter == .original)
+
+        #expect(states.last?.adjustment.brightness == 0.5)
+    }
+    
+    @Test("Reset adjustments preserves selected filter")
+    func resetAdjustmentsPreservesFilter() async {
+
+        let original = makeImage()
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        viewModel.selectFilter(.noir)
+
+        await viewModel.waitForRendering()
+
+        viewModel.resetAllAdjustments()
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.adjustment.isIdentity)
+
+        #expect(viewModel.selectedFilter == .noir)
+
+        #expect(!viewModel.hasAdjustments)
+
+        #expect(viewModel.hasFilter)
+
+        #expect(viewModel.hasEdits)
+
+        let states = await engine.receivedStates
+
+        #expect(states.last?.adjustment.isIdentity == true)
+
+        #expect(states.last?.filter == .noir)
+    }
+    
+    @Test("Reset all edits restores original image")
+    func resetAllEditsRestoresOriginal() async {
+
+        let original = makeImage()
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        viewModel.selectFilter(.warm)
+
+        await viewModel.waitForRendering()
+
+        let previousCount = await engine.renderCallCount
+
+        viewModel.resetAllEdits()
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.editState.isIdentity)
+
+        #expect(viewModel.editedImage == nil)
+
+        #expect(viewModel.displayImage === original)
+
+        #expect(viewModel.lastRenderedState == .identity)
+
+        #expect(viewModel.isPreviewUpToDate)
+
+        #expect(viewModel.canExport)
+
+        #expect(!viewModel.isRendering)
+
+        let currentCount = await engine.renderCallCount
+
+        #expect(previousCount == currentCount)
+    }
+    
+    @Test("Loading new photo resets entire edit state")
+    func newPhotoResetsEditState() async {
+
+        let firstImage = makeImage(color: .red)
+
+        let secondImage = makeImage(color: .green)
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(firstImage),
+                .success(secondImage)
+            ]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        await viewModel.waitForRendering()
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.originalImage === secondImage)
+
+        #expect(viewModel.displayImage === secondImage)
+
+        #expect(viewModel.editedImage == nil)
+
+        #expect(viewModel.editState.isIdentity)
+
+        #expect(viewModel.lastRenderedState == .identity)
+
+        #expect(viewModel.isPreviewUpToDate)
+    }
+    
+    @Test("Failed photo replacement preserves edit state")
+    func failedReplacementPreservesEditState() async {
+
+        let original = makeImage()
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(original),
+                .failure(MockPhotoError.loadingFailed)
+            ]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        await viewModel.waitForRendering()
+
+        let previousState = viewModel.editState
+
+        let previousCount = await engine.renderCallCount
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.editState == previousState)
+
+        #expect(viewModel.originalImage === original)
+
+        #expect(viewModel.editedImage === edited)
+
+        #expect(viewModel.errorMessage != nil)
+
+        #expect(viewModel.isPreviewUpToDate)
+
+        let currentCount = await engine.renderCallCount
+
+        #expect(previousCount == currentCount)
+    }
+    
+    @Test("Export is unavailable until rendering completes")
+    func exportRequiresLatestRendering() async {
+
+        let original = makeImage()
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.canExport)
+
+        viewModel.selectFilter(.sepia)
+
+        #expect(viewModel.isRendering)
+
+        #expect(!viewModel.isPreviewUpToDate)
+
+        #expect(!viewModel.canExport)
+
+        await viewModel.waitForRendering()
+
+        #expect(!viewModel.isRendering)
+
+        #expect(viewModel.isPreviewUpToDate)
+
+        #expect(viewModel.canExport)
+    }
+    
+    @Test("Cancelled rendering cannot export stale preview")
+    func cancelledRenderingPreventsExport() async {
+
+        let original = makeImage()
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.canExport)
+
+        viewModel.selectFilter(.noir)
+
+        viewModel.cancelRendering()
+
+        #expect(viewModel.selectedFilter == .noir)
+
+        #expect(viewModel.lastRenderedState?.filter == .sepia)
+
+        #expect(viewModel.editedImage === edited)
+
+        #expect(!viewModel.isRendering)
+
+        #expect(!viewModel.isPreviewUpToDate)
+
+        #expect(!viewModel.canExport)
+    }
+    
+    @Test("Clearing rendering error does not validate stale preview")
+    func clearingErrorPreventsInvalidExport() async {
+
+        let original = makeImage()
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited,
+            shouldFail: true
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.renderingErrorMessage != nil)
+
+        #expect(!viewModel.canExport)
+
+        viewModel.clearRenderingError()
+
+        #expect(viewModel.renderingErrorMessage == nil)
+
+        #expect(!viewModel.isPreviewUpToDate)
+
+        #expect(!viewModel.canExport)
+    }
+    
 }
