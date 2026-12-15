@@ -195,6 +195,17 @@ struct PhotoEditorView: View {
             
             viewModel.cancelRendering()
             
+            viewModel.cancelThumbnailGeneration()
+            
+        }
+        .onAppear {
+            
+            if viewModel.selectedTool == .filters {
+                
+                viewModel.prepareFilterThumbnails()
+                
+            }
+            
         }
         
     }
@@ -399,17 +410,22 @@ private extension PhotoEditorView {
     }
     
     var filterPanelView: some View {
-
+        
         PhotoFilterPanelView(
             selectedFilter: viewModel.selectedFilter,
-            originalImage: viewModel.originalImage,
+            thumbnails: viewModel.filterThumbnails,
+            isGeneratingThumbnails:
+                viewModel.isGeneratingThumbnails,
+            thumbnailErrorMessage:
+                viewModel.thumbnailErrorMessage,
             onFilterSelected: { filter in
-
                 viewModel.selectFilter(filter)
             },
             onReset: {
-
                 viewModel.resetFilter()
+            },
+            onRetry: {
+                viewModel.retryThumbnailGeneration()
             }
         )
         

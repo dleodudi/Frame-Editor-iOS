@@ -69,20 +69,50 @@ final class PhotoEditorViewModel {
     // 렌더링 대기 시간
     private let renderingDebounce: Duration
     
+    private(set) var filterThumbnails: [PhotoFilter: UIImage] = [:]
+
+    private(set) var isGeneratingThumbnails = false
+
+    private(set) var thumbnailErrorMessage: String?
+
+    private(set) var photoID: UUID?
+
+    @ObservationIgnored
+    private var thumbnailTask: Task<Void, Never>?
+
+    @ObservationIgnored
+    private var activeThumbnailID: UUID?
+
+    private let thumbnailEngine: any PhotoThumbnailGenerating
+
+    private let thumbnailMaxPixelSize = 256
+    
 //    init(
 //        imageLoader: any PhotoImageLoading = PhotoImageLoader()
 //    ) {
 //        self.imageLoader = imageLoader
 //    }
     
+//    init(
+//        imageLoader: (any PhotoImageLoading)? = nil,
+//        editingEngine: (any PhotoEditing)? = nil,
+//        renderingDebounce: Duration = .milliseconds(80)
+//    ) {
+//        self.imageLoader = imageLoader ?? PhotoImageLoader()
+//        self.editingEngine = editingEngine ?? PhotoEditingEngine()
+//        self.renderingDebounce = renderingDebounce
+//    }
+    
     init(
         imageLoader: (any PhotoImageLoading)? = nil,
         editingEngine: (any PhotoEditing)? = nil,
-        renderingDebounce: Duration = .milliseconds(80)
+        renderingDebounce: Duration = .milliseconds(80),
+        thumbnailEngine: (any PhotoThumbnailGenerating)? = nil
     ) {
         self.imageLoader = imageLoader ?? PhotoImageLoader()
         self.editingEngine = editingEngine ?? PhotoEditingEngine()
         self.renderingDebounce = renderingDebounce
+        self.thumbnailEngine = thumbnailEngine ?? PhotoThumbnailEngine()
     }
     
     // MARK: - Computed Properties
@@ -152,6 +182,12 @@ final class PhotoEditorViewModel {
     
     func selectTool(_ tool: PhotoEditorTool) {
         selectedTool = tool
+        
+        if tool == .filters {
+            
+            prepareFilterThumbnails()
+            
+        }
     }
     
     // MARK: - Adjustment Actions
@@ -225,6 +261,8 @@ final class PhotoEditorViewModel {
         
         cancelRendering()
         
+        cancelThumbnailGeneration()
+        
         renderingErrorMessage = nil
         
         let loadID = UUID()
@@ -252,6 +290,13 @@ final class PhotoEditorViewModel {
                     
                     requestRendering()
                 }
+                
+                if !Task.isCancelled,
+                   selectedTool == .filters {
+                    
+                    prepareFilterThumbnails()
+                    
+                }
             }
         }
         
@@ -266,6 +311,10 @@ final class PhotoEditorViewModel {
             guard activeLoadID == loadID else {
                 return
             }
+            
+            invalidateThumbnailCache()
+            
+            photoID = UUID()
             
             /// 새 사진을 불러왔을 때, 현재 편집 결과가 없으면 원본 이미지가 표시 대상이 되는 구조
             /// 불필요하게 별도의 비트맵 복사본을 생성하지 않는다
@@ -564,6 +613,133 @@ final class PhotoEditorViewModel {
         requestRendering()
         
     }
+    
+    // MARK: - Filter Thumbnails
 
+    func prepareFilterThumbnails() {
+
+        guard let originalImage,
+              let photoID,
+              !isLoading,
+              !isGeneratingThumbnails else {
+
+            return
+        }
+
+        guard filterThumbnails.count
+                != PhotoFilter.allCases.count else {
+
+            return
+        }
+
+        thumbnailErrorMessage = nil
+
+        let requestID = UUID()
+
+        let engine = thumbnailEngine
+
+        let maxPixelSize = thumbnailMaxPixelSize
+
+        activeThumbnailID = requestID
+
+        isGeneratingThumbnails = true
+
+        thumbnailTask = Task { [weak self] in
+
+            defer {
+
+                if let self,
+                   self.activeThumbnailID == requestID {
+
+                    self.isGeneratingThumbnails = false
+
+                    self.activeThumbnailID = nil
+
+                    self.thumbnailTask = nil
+                }
+            }
+
+            do {
+
+                let thumbnails = try await engine.generateThumbnails(
+                    from: originalImage,
+                    maxPixelSize: maxPixelSize
+                )
+
+                try Task.checkCancellation()
+
+                guard let self,
+                      self.activeThumbnailID == requestID,
+                      self.photoID == photoID else {
+
+                    return
+                }
+
+                self.filterThumbnails = thumbnails
+
+            } catch is CancellationError {
+
+                // 정상적인 작업 취소
+
+            } catch {
+
+                guard !Task.isCancelled,
+                      let self,
+                      self.activeThumbnailID == requestID,
+                      self.photoID == photoID else {
+
+                    return
+                }
+
+                self.thumbnailErrorMessage =
+                    error.localizedDescription
+
+                #if DEBUG
+
+                print(
+                    "Thumbnail generation failed:",
+                    error.localizedDescription
+                )
+
+                #endif
+            }
+            
+        }
+        
+    }
+    
+    func cancelThumbnailGeneration() {
+
+        activeThumbnailID = nil
+
+        thumbnailTask?.cancel()
+
+        thumbnailTask = nil
+
+        isGeneratingThumbnails = false
+        
+    }
+
+    private func invalidateThumbnailCache() {
+        
+        cancelThumbnailGeneration()
+
+        filterThumbnails.removeAll()
+
+        thumbnailErrorMessage = nil
+        
+    }
+
+    func retryThumbnailGeneration() {
+        
+        prepareFilterThumbnails()
+        
+    }
+
+    func waitForThumbnailGeneration() async {
+        
+        await thumbnailTask?.value
+        
+    }
     
 }

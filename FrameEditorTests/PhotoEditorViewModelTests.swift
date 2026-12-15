@@ -1443,4 +1443,270 @@ struct PhotoEditorViewModelTests {
         #expect(!viewModel.canExport)
     }
     
+    private func makeMockThumbnails()
+        -> [PhotoFilter: UIImage] {
+
+        let image = makeImage()
+
+        return Dictionary(
+            uniqueKeysWithValues:
+                PhotoFilter.allCases.map { filter in
+
+                    (filter, image)
+                }
+        )
+    }
+    
+    @Test("Entering filters generates thumbnails")
+    func generatesFilterThumbnails() async {
+
+        let original = makeImage()
+
+        let thumbnails = makeMockThumbnails()
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoThumbnailEngine(
+            result: thumbnails
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            thumbnailEngine: engine
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.filterThumbnails.isEmpty)
+
+        viewModel.selectTool(.filters)
+
+        await viewModel.waitForThumbnailGeneration()
+
+        #expect(
+            viewModel.filterThumbnails.count
+                == PhotoFilter.allCases.count
+        )
+
+        #expect(!viewModel.isGeneratingThumbnails)
+
+        #expect(viewModel.thumbnailErrorMessage == nil)
+
+        let count = await engine.generationCallCount
+
+        #expect(count == 1)
+    }
+    
+    @Test("Filter thumbnails are reused from cache")
+    func reusesThumbnailCache() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(makeImage())]
+        )
+
+        let engine = MockPhotoThumbnailEngine(
+            result: makeMockThumbnails()
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            thumbnailEngine: engine
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectTool(.filters)
+
+        await viewModel.waitForThumbnailGeneration()
+
+        viewModel.selectTool(.adjust)
+
+        viewModel.selectTool(.filters)
+
+        await viewModel.waitForThumbnailGeneration()
+
+        let count = await engine.generationCallCount
+
+        #expect(count == 1)
+    }
+    
+    @Test("Replacing photo invalidates thumbnail cache")
+    func invalidatesCacheOnReplacement() async {
+
+        let first = makeImage(color: .red)
+
+        let second = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(first),
+                .success(second)
+            ]
+        )
+
+        let engine = MockPhotoThumbnailEngine(
+            result: makeMockThumbnails()
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            thumbnailEngine: engine
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectTool(.filters)
+
+        await viewModel.waitForThumbnailGeneration()
+
+        let previousPhotoID = viewModel.photoID
+
+        viewModel.selectTool(.adjust)
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.photoID != previousPhotoID)
+
+        #expect(viewModel.filterThumbnails.isEmpty)
+
+        viewModel.selectTool(.filters)
+
+        await viewModel.waitForThumbnailGeneration()
+
+        let images = await engine.receivedImages
+
+        #expect(images.count == 2)
+
+        #expect(images.last === second)
+    }
+    
+    @Test("Failed replacement preserves thumbnail cache")
+    func preservesCacheOnFailure() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(makeImage()),
+                .failure(MockPhotoError.loadingFailed)
+            ]
+        )
+
+        let engine = MockPhotoThumbnailEngine(
+            result: makeMockThumbnails()
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            thumbnailEngine: engine
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectTool(.filters)
+
+        await viewModel.waitForThumbnailGeneration()
+
+        let previousPhotoID = viewModel.photoID
+
+        let previousThumbnail =
+            viewModel.filterThumbnails[.original]
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.photoID == previousPhotoID)
+
+        #expect(
+            viewModel.filterThumbnails[.original]
+                === previousThumbnail
+        )
+
+        let count = await engine.generationCallCount
+
+        #expect(count == 1)
+    }
+    
+    @Test("Duplicate thumbnail requests are ignored")
+    func preventsDuplicateGeneration() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(makeImage())]
+        )
+
+        let engine = MockPhotoThumbnailEngine(
+            result: makeMockThumbnails()
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            thumbnailEngine: engine
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.prepareFilterThumbnails()
+
+        viewModel.prepareFilterThumbnails()
+
+        viewModel.prepareFilterThumbnails()
+
+        await viewModel.waitForThumbnailGeneration()
+
+        let count = await engine.generationCallCount
+
+        #expect(count == 1)
+    }
+    
+    @Test("Thumbnail failure preserves original photo")
+    func thumbnailGenerationFailure() async {
+
+        let original = makeImage()
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoThumbnailEngine(
+            result: [:],
+            shouldFail: true
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            thumbnailEngine: engine
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectTool(.filters)
+
+        await viewModel.waitForThumbnailGeneration()
+
+        #expect(viewModel.originalImage === original)
+
+        #expect(viewModel.filterThumbnails.isEmpty)
+
+        #expect(viewModel.thumbnailErrorMessage != nil)
+
+        #expect(!viewModel.isGeneratingThumbnails)
+
+        #expect(viewModel.canExport)
+    }
+    
 }

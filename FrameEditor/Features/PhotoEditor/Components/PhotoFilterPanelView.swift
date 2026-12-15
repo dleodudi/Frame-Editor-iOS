@@ -15,11 +15,17 @@ struct PhotoFilterPanelView: View {
     /// @Binding 방식이 아닌 값과 Closure 전달 방법으로 했다
     let selectedFilter: PhotoFilter
     
-    let originalImage: UIImage?
+    let thumbnails: [PhotoFilter: UIImage]
+    
+    let isGeneratingThumbnails: Bool
+    
+    let thumbnailErrorMessage: String?
     
     let onFilterSelected: (PhotoFilter) -> Void
     
     let onReset: () -> Void
+    
+    let onRetry: () -> Void
     
     var body: some View {
         
@@ -28,6 +34,12 @@ struct PhotoFilterPanelView: View {
             headerView
             
             filterListView
+            
+            if thumbnailErrorMessage != nil {
+                
+                thumbnailErrorView
+                
+            }
             
             resetButton
             
@@ -65,6 +77,14 @@ private extension PhotoFilterPanelView {
             
             Spacer()
             
+            if isGeneratingThumbnails {
+                
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(AppColors.accent)
+                
+            }
+            
             Text(selectedFilter.title)
                 .font(AppTypography.caption)
                 .foregroundStyle(
@@ -85,7 +105,7 @@ private extension PhotoFilterPanelView {
                     
                     PhotoFilterOptionView(
                         filter: filter,
-                        thumbnail: originalImage,
+                        thumbnail: thumbnails[filter],
                         isSelected: selectedFilter == filter,
                         action: {
                             
@@ -124,6 +144,24 @@ private extension PhotoFilterPanelView {
         
     }
     
+    var thumbnailErrorView: some View {
+
+        HStack(spacing: AppSpacing.xs) {
+
+            Image(systemName: "exclamationmark.circle")
+
+            Text("Unable to load previews")
+
+            Spacer()
+
+            Button("Retry", action: onRetry)
+                .foregroundStyle(AppColors.accent)
+        }
+        .font(AppTypography.caption)
+        .foregroundStyle(AppColors.secondaryText)
+        
+    }
+    
 }
 
 // MARK: - Preview
@@ -136,7 +174,9 @@ private struct PhotoFilterPanelPreview: View {
 
         PhotoFilterPanelView(
             selectedFilter: selectedFilter,
-            originalImage: nil,
+            thumbnails: [:],
+            isGeneratingThumbnails: false,
+            thumbnailErrorMessage: nil,
             onFilterSelected: { filter in
 
                 selectedFilter = filter
@@ -144,7 +184,8 @@ private struct PhotoFilterPanelPreview: View {
             onReset: {
 
                 selectedFilter = .original
-            }
+            },
+            onRetry: {}
         )
         .padding(AppSpacing.md)
         .frame(maxWidth: .infinity)
