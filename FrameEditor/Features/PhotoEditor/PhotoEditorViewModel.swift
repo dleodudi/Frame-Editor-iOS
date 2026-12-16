@@ -69,17 +69,22 @@ final class PhotoEditorViewModel {
     // 렌더링 대기 시간
     private let renderingDebounce: Duration
     
+    /// 캐싱 구조 설계
+    /// 캐싱은 이미 계산한 결과를 저장해 두었다가 동일한 결과가 필요할 때 재사용하는 기술
+    /// 필터 탭 진입 시 생성 후에 캐싱 이용
     private(set) var filterThumbnails: [PhotoFilter: UIImage] = [:]
 
     private(set) var isGeneratingThumbnails = false
 
     private(set) var thumbnailErrorMessage: String?
 
+    // 현재 로딩에 성공한 원본 사진을 식별하기 위한 값
     private(set) var photoID: UUID?
 
     @ObservationIgnored
     private var thumbnailTask: Task<Void, Never>?
 
+    // 각각의 썸네일 생성 요청을 식별하는 값
     @ObservationIgnored
     private var activeThumbnailID: UUID?
 
@@ -261,6 +266,9 @@ final class PhotoEditorViewModel {
         
         cancelRendering()
         
+        /// 새로운 사진 불러오는 동안 기존 사진 썸네일 작업 취소
+        /// 기존 캐시 삭제하지 않는것이 중요
+        /// 사진 교체 실패했을 경우 기존 캐시 사용해야 하기 때문
         cancelThumbnailGeneration()
         
         renderingErrorMessage = nil
@@ -291,6 +299,9 @@ final class PhotoEditorViewModel {
                     requestRendering()
                 }
                 
+                /// 썸네일 생성 복구 로직 추가
+                /// 사진을 교체할 때 현재 선택된 도구가 Filters라면 새로운 사진의 썸네일을 자동으로 생성한다
+                /// 사진 교체에 실패한 경우에는 기존 캐시가 남아 있으므로 재사용하고, 기존 썸네일이 준비되지 않았다면 다시 생성한다
                 if !Task.isCancelled,
                    selectedTool == .filters {
                     
@@ -312,6 +323,7 @@ final class PhotoEditorViewModel {
                 return
             }
             
+            /// 새로운 사진이 성공적으로 교체됐을 때 캐시 초기화
             invalidateThumbnailCache()
             
             photoID = UUID()
@@ -621,11 +633,14 @@ final class PhotoEditorViewModel {
         guard let originalImage,
               let photoID,
               !isLoading,
+              /// 썸네일 생성 도중 동일한 요청 들어오는 것 방지
               !isGeneratingThumbnails else {
 
             return
         }
 
+        /// 캐시 확인
+        /// 이미 모든 썸네일이 준비되어 있다면 새로운 작업 생성 X
         guard filterThumbnails.count
                 != PhotoFilter.allCases.count else {
 
@@ -668,6 +683,9 @@ final class PhotoEditorViewModel {
 
                 try Task.checkCancellation()
 
+                /// 오래된 썸네일 결과 방지
+                /// Task Cancellation만으로는 모든 이미지 처리 작업이 즉시 종료된다고 보장할 수 없다
+                /// 그래서 요청 UUID와 사진 UUID를 추가로 검증
                 guard let self,
                       self.activeThumbnailID == requestID,
                       self.photoID == photoID else {
@@ -708,6 +726,7 @@ final class PhotoEditorViewModel {
         
     }
     
+    // 썸네일 작업 취소 (기존 캐시 제거 X)
     func cancelThumbnailGeneration() {
 
         activeThumbnailID = nil
@@ -720,6 +739,7 @@ final class PhotoEditorViewModel {
         
     }
 
+    // 썸네일 작업 취소 (기존 캐시 체거 O)
     private func invalidateThumbnailCache() {
         
         cancelThumbnailGeneration()
