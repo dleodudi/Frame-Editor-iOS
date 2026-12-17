@@ -46,6 +46,57 @@ struct PhotoThumbnailEngineTests {
         }
     }
     
+    private func pixelRGBA(
+        from image: UIImage
+    ) throws -> [UInt8] {
+
+        let cgImage = try #require(image.cgImage)
+
+        let colorSpace = try #require(
+            CGColorSpace(name: CGColorSpace.sRGB)
+        )
+
+        var pixels = [UInt8](
+            repeating: 0,
+            count: 4
+        )
+
+        let didRender = pixels.withUnsafeMutableBytes {
+            buffer -> Bool in
+
+            guard let context = CGContext(
+                data: buffer.baseAddress,
+                width: 1,
+                height: 1,
+                bitsPerComponent: 8,
+                bytesPerRow: 4,
+                space: colorSpace,
+                bitmapInfo:
+                    CGImageAlphaInfo.premultipliedLast.rawValue
+                    | CGBitmapInfo.byteOrder32Big.rawValue
+            ) else {
+
+                return false
+            }
+
+            context.draw(
+                cgImage,
+                in: CGRect(
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1
+                )
+            )
+
+            return true
+        }
+
+        try #require(didRender)
+
+        return pixels
+    }
+    
     @Test("Generates thumbnails for all filters")
     func generatesAllThumbnails() async throws {
 
@@ -227,6 +278,85 @@ struct PhotoThumbnailEngineTests {
         ) {
 
             _ = try await task.value
+        }
+    }
+    
+    @Test("Mono thumbnail contains grayscale pixels")
+    func monoThumbnailIsGrayscale() async throws {
+
+        let engine = PhotoThumbnailEngine()
+
+        let thumbnails = try await engine.generateThumbnails(
+            from: makeImage(),
+            maxPixelSize: 256
+        )
+
+        let mono = try #require(thumbnails[.mono])
+
+        let pixels = try pixelRGBA(from: mono)
+
+        let red = Int(pixels[0])
+
+        let green = Int(pixels[1])
+
+        let blue = Int(pixels[2])
+
+        #expect(abs(red - green) <= 3)
+
+        #expect(abs(green - blue) <= 3)
+    }
+    
+    @Test(
+        "Thumbnail uses the same filter pipeline",
+        arguments: PhotoFilter.allCases
+    )
+    func matchesMainFilterPipeline(
+        filter: PhotoFilter
+    ) async throws {
+
+        let thumbnailEngine = PhotoThumbnailEngine()
+
+        let editingEngine = PhotoEditingEngine()
+
+        let thumbnails = try await thumbnailEngine
+            .generateThumbnails(
+                from: makeImage(),
+                maxPixelSize: 256
+            )
+
+        let originalThumbnail = try #require(
+            thumbnails[.original]
+        )
+
+        let actualThumbnail = try #require(
+            thumbnails[filter]
+        )
+
+        var state = PhotoEditState.identity
+
+        state.selectFilter(filter)
+
+        let expectedThumbnail = try await editingEngine.render(
+            image: originalThumbnail,
+            state: state
+        )
+
+        let actualPixels = try pixelRGBA(
+            from: actualThumbnail
+        )
+
+        let expectedPixels = try pixelRGBA(
+            from: expectedThumbnail
+        )
+
+        for index in 0..<3 {
+
+            let difference = abs(
+                Int(actualPixels[index])
+                - Int(expectedPixels[index])
+            )
+
+            #expect(difference <= 3)
         }
     }
     

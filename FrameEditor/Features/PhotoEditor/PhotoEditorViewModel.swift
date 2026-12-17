@@ -92,6 +92,9 @@ final class PhotoEditorViewModel {
 
     private let thumbnailMaxPixelSize = 256
     
+    @ObservationIgnored
+    private var isEditorActive = true
+    
 //    init(
 //        imageLoader: any PhotoImageLoading = PhotoImageLoader()
 //    ) {
@@ -180,6 +183,27 @@ final class PhotoEditorViewModel {
         }
         
         return editedImage != nil && lastRenderedState == editState
+        
+    }
+    
+    var currentRenderingTask: Task<Void, Never>? {
+
+        renderingTask
+        
+    }
+    
+    var currentThumbnailTask: Task<Void, Never>? {
+
+        thumbnailTask
+        
+    }
+    
+    var hasCompleteThumbnailCache: Bool {
+
+        PhotoFilter.allCases.allSatisfy { filter in
+
+            filterThumbnails[filter] != nil
+        }
         
     }
     
@@ -288,6 +312,7 @@ final class PhotoEditorViewModel {
                 isLoading = false
                 activeLoadID = nil
                 
+                /*
                 /// 이 코드는 새로운 사진을 불러오는데 실패했을 때 기존 사진의 편집 설정을 다시 렌더링하기 위한 코드다
                 /// 사진 교체를 시작할 때 이전 렌더링 Task를 취소했기 때문에 기존 설정값과 표시 중인 이미지가 일치하지 않을 가능성이 있다
                 /// 기존 사진을 성공적으로 교체하기 전까지는 사용자의 편집 내용을 보존하는 것이 중요하다
@@ -307,7 +332,11 @@ final class PhotoEditorViewModel {
                     
                     prepareFilterThumbnails()
                     
-                }
+                }*/
+                
+                /// 공통 복구 메서드를 만들었으므로 교체
+                resumePendingWork()
+                
             }
         }
         
@@ -393,7 +422,7 @@ final class PhotoEditorViewModel {
         
         // 2. 렌더링 가능 여부 확인
         
-        guard let originalImage, !isLoading else {
+        guard let originalImage, isEditorActive, !isLoading else {
             
             return
         }
@@ -632,6 +661,7 @@ final class PhotoEditorViewModel {
 
         guard let originalImage,
               let photoID,
+              isEditorActive,
               !isLoading,
               /// 썸네일 생성 도중 동일한 요청 들어오는 것 방지
               !isGeneratingThumbnails else {
@@ -639,11 +669,17 @@ final class PhotoEditorViewModel {
             return
         }
 
+        /*
         /// 캐시 확인
         /// 이미 모든 썸네일이 준비되어 있다면 새로운 작업 생성 X
         guard filterThumbnails.count
                 != PhotoFilter.allCases.count else {
 
+            return
+        }*/
+        
+        guard !hasCompleteThumbnailCache else {
+            
             return
         }
 
@@ -759,6 +795,59 @@ final class PhotoEditorViewModel {
     func waitForThumbnailGeneration() async {
         
         await thumbnailTask?.value
+        
+    }
+    
+    // MARK: - Lifecycle
+
+    func onAppear() {
+        
+        isEditorActive = true
+
+        resumePendingWork()
+        
+    }
+
+    func onDisappear() {
+        
+        isEditorActive = false
+
+        cancelRendering()
+
+        cancelThumbnailGeneration()
+        
+    }
+
+    /// 이 메서드는 무조건 모든 작업을 다시 실행시키지 않는다
+    ///     현재 상태                                   처리 방식
+    ///     사진 없음                                   아무 작업도 하지 않음
+    ///     사진 로딩 중                               대기
+    ///     메인 이미지 최신 상태                 기존 결과 재사용
+    ///     메인 이미지 이전 상태                 렌더링 재개
+    ///     렌더링 진행 중                           중복 요청 방지
+    ///     썸네일 캐시 존재                        캐시 재사용
+    ///     Filters 탭에서 썸네일 미생성      썸네일 생성
+    ///     렌더링 또는 썸네일 오류 발생       해당 작업은 사용자 Retry 대기
+    /// 오류가 발생한 작업까지 자동으로 반복 실행하지 않도록 오류 상태도 확인
+    private func resumePendingWork() {
+
+        guard isEditorActive, hasImage, !isLoading else {
+
+            return
+        }
+
+        if !isPreviewUpToDate,
+           !isRendering,
+           renderingErrorMessage == nil {
+
+            requestRendering()
+        }
+
+        if selectedTool == .filters,
+           thumbnailErrorMessage == nil {
+
+            prepareFilterThumbnails()
+        }
         
     }
     

@@ -1709,4 +1709,560 @@ struct PhotoEditorViewModelTests {
         #expect(viewModel.canExport)
     }
     
+    @Test("Stale rendering result cannot overwrite latest image")
+    func ignoresStaleRenderingResult() async {
+
+        let original = makeImage(color: .red)
+
+        let firstResult = makeImage(color: .green)
+
+        let secondResult = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = ControlledPhotoEditingEngine()
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        // 첫 번째 렌더링 요청
+
+        viewModel.selectFilter(.sepia)
+
+        let firstTask = viewModel.currentRenderingTask
+
+        await engine.waitForRequest(0)
+
+        // 두 번째 렌더링 요청
+
+        viewModel.selectFilter(.noir)
+
+        let secondTask = viewModel.currentRenderingTask
+
+        await engine.waitForRequest(1)
+
+        // 두 번째 작업을 먼저 완료
+
+        await engine.completeRequest(
+            1,
+            with: secondResult
+        )
+
+        await secondTask?.value
+
+        #expect(viewModel.editedImage === secondResult)
+
+        #expect(viewModel.selectedFilter == .noir)
+
+        #expect(viewModel.canExport)
+
+        // 취소된 첫 번째 작업을 나중에 완료
+
+        await engine.completeRequest(
+            0,
+            with: firstResult
+        )
+
+        await firstTask?.value
+
+        // 이전 결과가 최신 결과를 덮어쓰지 않아야 함
+
+        #expect(viewModel.editedImage === secondResult)
+
+        #expect(viewModel.displayImage === secondResult)
+
+        #expect(viewModel.lastRenderedState?.filter == .noir)
+
+        #expect(viewModel.isPreviewUpToDate)
+
+        #expect(!viewModel.isRendering)
+
+        #expect(viewModel.renderingErrorMessage == nil)
+    }
+    
+    @Test("Pending rendering resumes when editor reappears")
+    func resumesRenderingOnAppear() async {
+
+        let original = makeImage(color: .red)
+
+        let result = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: result
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        viewModel.onDisappear()
+
+        #expect(!viewModel.isRendering)
+
+        #expect(!viewModel.isPreviewUpToDate)
+
+        #expect(!viewModel.canExport)
+
+        viewModel.onAppear()
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.editedImage === result)
+
+        #expect(viewModel.isPreviewUpToDate)
+
+        #expect(viewModel.canExport)
+    }
+    
+    @Test("Up-to-date preview is not rendered again")
+    func avoidsUnnecessaryRenderingOnAppear() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(makeImage())]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        await viewModel.waitForRendering()
+
+        viewModel.onDisappear()
+
+        viewModel.onAppear()
+
+        await viewModel.waitForRendering()
+
+        let count = await engine.renderCallCount
+
+        #expect(count == 1)
+
+        #expect(viewModel.isPreviewUpToDate)
+    }
+    
+    @Test("Pending thumbnails resume when editor reappears")
+    func resumesThumbnailGenerationOnAppear() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(makeImage())]
+        )
+
+        let engine = MockPhotoThumbnailEngine(
+            result: makeMockThumbnails()
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            thumbnailEngine: engine
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectTool(.filters)
+
+        viewModel.onDisappear()
+
+        #expect(!viewModel.isGeneratingThumbnails)
+
+        #expect(viewModel.filterThumbnails.isEmpty)
+
+        viewModel.onAppear()
+
+        await viewModel.waitForThumbnailGeneration()
+
+        #expect(
+            viewModel.filterThumbnails.count
+                == PhotoFilter.allCases.count
+        )
+
+        #expect(!viewModel.isGeneratingThumbnails)
+
+        #expect(viewModel.thumbnailErrorMessage == nil)
+    }
+    
+    @Test("Thumbnail cache survives editor disappearance")
+    func preservesThumbnailCacheOnDisappear() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(makeImage())]
+        )
+
+        let engine = MockPhotoThumbnailEngine(
+            result: makeMockThumbnails()
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            thumbnailEngine: engine
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectTool(.filters)
+
+        await viewModel.waitForThumbnailGeneration()
+
+        viewModel.onDisappear()
+
+        viewModel.onAppear()
+
+        await viewModel.waitForThumbnailGeneration()
+
+        let count = await engine.generationCallCount
+
+        #expect(count == 1)
+
+        #expect(
+            viewModel.filterThumbnails.count
+                == PhotoFilter.allCases.count
+        )
+    }
+    
+    @Test("Cancelled photo replacement restores pending editing")
+    func restoresEditingAfterCancelledReplacement() async {
+
+        let original = makeImage(color: .red)
+
+        let replacement = makeImage(color: .green)
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(original),
+                .success(replacement)
+            ]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .milliseconds(80)
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        let previousPhotoID = viewModel.photoID
+
+        loader.delay = .seconds(10)
+
+        let (stream, continuation) =
+            AsyncStream<Void>.makeStream()
+
+        loader.onLoadStarted = {
+
+            continuation.yield(())
+
+            continuation.finish()
+        }
+
+        let replacementTask = Task {
+
+            await viewModel.loadPhoto(
+                from: MockPhotoSource()
+            )
+        }
+
+        var iterator = stream.makeAsyncIterator()
+
+        _ = await iterator.next()
+
+        replacementTask.cancel()
+
+        await replacementTask.value
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.originalImage === original)
+
+        #expect(viewModel.photoID == previousPhotoID)
+
+        #expect(viewModel.selectedFilter == .sepia)
+
+        #expect(viewModel.editedImage === edited)
+
+        #expect(viewModel.isPreviewUpToDate)
+
+        #expect(!viewModel.isLoading)
+
+        #expect(viewModel.errorMessage == nil)
+
+        #expect(viewModel.canExport)
+    }
+    
+    @Test("Main rendering completes while thumbnails are pending")
+    func rendersIndependentlyOfThumbnails() async {
+
+        let original = makeImage(color: .red)
+
+        let edited = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let editingEngine = MockPhotoEditingEngine(
+            resultImage: edited
+        )
+
+        let thumbnailEngine =
+            ControlledPhotoThumbnailEngine()
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: editingEngine,
+            renderingDebounce: .zero,
+            thumbnailEngine: thumbnailEngine
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectTool(.filters)
+
+        await thumbnailEngine.waitForRequest(0)
+
+        #expect(viewModel.isGeneratingThumbnails)
+
+        // 썸네일 생성이 끝나지 않은 상태에서 필터 선택
+
+        viewModel.selectFilter(.sepia)
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.editedImage === edited)
+
+        #expect(!viewModel.isRendering)
+
+        #expect(viewModel.isGeneratingThumbnails)
+
+        #expect(viewModel.canExport)
+
+        // 썸네일 생성 완료
+
+        await thumbnailEngine.completeRequest(
+            0,
+            with: makeMockThumbnails()
+        )
+
+        await viewModel.waitForThumbnailGeneration()
+
+        #expect(!viewModel.isGeneratingThumbnails)
+
+        #expect(
+            viewModel.filterThumbnails.count
+                == PhotoFilter.allCases.count
+        )
+
+        #expect(viewModel.editedImage === edited)
+    }
+    
+    @Test("Stale thumbnails cannot overwrite replacement photo cache")
+    func ignoresStaleThumbnailResults() async {
+
+        let first = makeImage(color: .red)
+
+        let second = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(first),
+                .success(second)
+            ]
+        )
+
+        let engine = ControlledPhotoThumbnailEngine()
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            thumbnailEngine: engine
+        )
+
+        let firstThumbnails = Dictionary(
+            uniqueKeysWithValues:
+                PhotoFilter.allCases.map {
+                    ($0, first)
+                }
+        )
+
+        let secondThumbnails = Dictionary(
+            uniqueKeysWithValues:
+                PhotoFilter.allCases.map {
+                    ($0, second)
+                }
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectTool(.filters)
+
+        let firstTask = viewModel.currentThumbnailTask
+
+        await engine.waitForRequest(0)
+
+        let firstPhotoID = viewModel.photoID
+
+        // 썸네일 생성 중 사진 교체
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        let secondTask = viewModel.currentThumbnailTask
+
+        await engine.waitForRequest(1)
+
+        #expect(viewModel.photoID != firstPhotoID)
+
+        // 새로운 사진의 썸네일 먼저 완료
+
+        await engine.completeRequest(
+            1,
+            with: secondThumbnails
+        )
+
+        await secondTask?.value
+
+        #expect(
+            viewModel.filterThumbnails[.original] === second
+        )
+
+        // 이전 사진의 썸네일이 늦게 반환됨
+
+        await engine.completeRequest(
+            0,
+            with: firstThumbnails
+        )
+
+        await firstTask?.value
+
+        #expect(viewModel.originalImage === second)
+
+        for filter in PhotoFilter.allCases {
+
+            #expect(
+                viewModel.filterThumbnails[filter] === second
+            )
+        }
+
+        #expect(!viewModel.isGeneratingThumbnails)
+
+        #expect(viewModel.thumbnailErrorMessage == nil)
+    }
+    
+    @Test("Thumbnail generation can recover after failure")
+    func retriesThumbnailGeneration() async {
+
+        let original = makeImage()
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = ControlledPhotoThumbnailEngine()
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            thumbnailEngine: engine
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.selectTool(.filters)
+
+        await engine.waitForRequest(0)
+
+        // 첫 번째 요청 실패
+
+        await engine.failRequest(0)
+
+        await viewModel.waitForThumbnailGeneration()
+
+        #expect(viewModel.thumbnailErrorMessage != nil)
+
+        #expect(viewModel.filterThumbnails.isEmpty)
+
+        #expect(!viewModel.isGeneratingThumbnails)
+
+        #expect(viewModel.canExport)
+
+        // Retry
+
+        viewModel.retryThumbnailGeneration()
+
+        await engine.waitForRequest(1)
+
+        #expect(viewModel.thumbnailErrorMessage == nil)
+
+        await engine.completeRequest(
+            1,
+            with: makeMockThumbnails()
+        )
+
+        await viewModel.waitForThumbnailGeneration()
+
+        #expect(
+            viewModel.filterThumbnails.count
+                == PhotoFilter.allCases.count
+        )
+
+        #expect(viewModel.thumbnailErrorMessage == nil)
+
+        #expect(!viewModel.isGeneratingThumbnails)
+
+        let count = await engine.generationCallCount
+
+        #expect(count == 2)
+    }
+    
 }

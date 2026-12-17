@@ -193,18 +193,12 @@ struct PhotoEditorView: View {
         }
         .onDisappear {
             
-            viewModel.cancelRendering()
-            
-            viewModel.cancelThumbnailGeneration()
+            viewModel.onDisappear()
             
         }
         .onAppear {
             
-            if viewModel.selectedTool == .filters {
-                
-                viewModel.prepareFilterThumbnails()
-                
-            }
+            viewModel.onAppear()
             
         }
         
