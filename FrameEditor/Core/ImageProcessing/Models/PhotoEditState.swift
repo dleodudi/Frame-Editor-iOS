@@ -111,6 +111,8 @@ nonisolated struct PhotoEditState: Codable, Equatable, Sendable {
 
 extension PhotoEditState {
     
+    // MARK: - Rotation
+    
     mutating func rotateClockwise() {
         
         transform.rotateClockwise()
@@ -129,6 +131,14 @@ extension PhotoEditState {
         
     }
     
+    mutating func setCropRect(_ rect: PhotoCropRect) {
+        
+        transform.setCropRect(rect)
+        
+    }
+    
+    // MARK: - Reflection
+    
     mutating func toggleHorizontalFlip() {
         
         transform.toggleHorizontalFlip()
@@ -141,21 +151,25 @@ extension PhotoEditState {
         
     }
     
-    mutating func setCropRect(_ rect: PhotoCropRect) {
+    // MARK: - Reset
+    
+    mutating func resetStraighten() {
         
-        transform.setCropRect(rect)
+        transform.resetStraighten()
+        
+    }
+    
+    mutating func resetRotationAndFlip() {
+        
+        transform.resetRotation()
+        transform.resetStraighten()
+        transform.resetFlip()
         
     }
     
     mutating func resetRotation() {
         
         transform.resetRotation()
-        
-    }
-    
-    mutating func resetStraighten() {
-        
-        transform.resetStraighten()
         
     }
     

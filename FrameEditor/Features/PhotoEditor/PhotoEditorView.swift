@@ -330,9 +330,12 @@ private extension PhotoEditorView {
                 
                 filterPanelView
                 
-            case .crop, .rotate:
+            case .crop:
                 
                 placeholderPanelView
+                
+            case .rotate:
+                rotatePanelView
                 
             }
             
@@ -430,6 +433,35 @@ private extension PhotoEditorView {
         PhotoToolPanelView(
             selectedTool: viewModel.selectedTool,
             hasImage: viewModel.hasImage
+        )
+        
+    }
+    
+    var rotatePanelView: some View {
+        
+        PhotoRotatePanelView(
+            transform: viewModel.transform,
+            onRotateLeft: {
+                viewModel.rotateCounterClockwise()
+            },
+            onRotateRight: {
+                viewModel.rotateClockwise()
+            },
+            onStraightenChanged: { angle in
+                viewModel.updateStraightenAngle(angle)
+            },
+            onFlipHorizontal: {
+                viewModel.toggleHorizontalFlip()
+            },
+            onFlipVertical: {
+                viewModel.toggleVerticalFlip()
+            },
+            onResetStraighten: {
+                viewModel.resetStraighten()
+            },
+            onResetAll: {
+                viewModel.resetRotationAndFlip()
+            }
         )
         
     }

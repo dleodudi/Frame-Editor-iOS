@@ -25,7 +25,7 @@ final class PhotoEditorViewModel {
     
     private(set) var editedImage: UIImage?
     
-//    private(set) var adjustment: PhotoAdjustment = .identity
+    //    private(set) var adjustment: PhotoAdjustment = .identity
     private(set) var editState: PhotoEditState = .identity
     
     /// 마지막으로 렌더링 성공한 상태 저장
@@ -73,43 +73,43 @@ final class PhotoEditorViewModel {
     /// 캐싱은 이미 계산한 결과를 저장해 두었다가 동일한 결과가 필요할 때 재사용하는 기술
     /// 필터 탭 진입 시 생성 후에 캐싱 이용
     private(set) var filterThumbnails: [PhotoFilter: UIImage] = [:]
-
+    
     private(set) var isGeneratingThumbnails = false
-
+    
     private(set) var thumbnailErrorMessage: String?
-
+    
     // 현재 로딩에 성공한 원본 사진을 식별하기 위한 값
     private(set) var photoID: UUID?
-
+    
     @ObservationIgnored
     private var thumbnailTask: Task<Void, Never>?
-
+    
     // 각각의 썸네일 생성 요청을 식별하는 값
     @ObservationIgnored
     private var activeThumbnailID: UUID?
-
+    
     private let thumbnailEngine: any PhotoThumbnailGenerating
-
+    
     private let thumbnailMaxPixelSize = 256
     
     @ObservationIgnored
     private var isEditorActive = true
     
-//    init(
-//        imageLoader: any PhotoImageLoading = PhotoImageLoader()
-//    ) {
-//        self.imageLoader = imageLoader
-//    }
+    //    init(
+    //        imageLoader: any PhotoImageLoading = PhotoImageLoader()
+    //    ) {
+    //        self.imageLoader = imageLoader
+    //    }
     
-//    init(
-//        imageLoader: (any PhotoImageLoading)? = nil,
-//        editingEngine: (any PhotoEditing)? = nil,
-//        renderingDebounce: Duration = .milliseconds(80)
-//    ) {
-//        self.imageLoader = imageLoader ?? PhotoImageLoader()
-//        self.editingEngine = editingEngine ?? PhotoEditingEngine()
-//        self.renderingDebounce = renderingDebounce
-//    }
+    //    init(
+    //        imageLoader: (any PhotoImageLoading)? = nil,
+    //        editingEngine: (any PhotoEditing)? = nil,
+    //        renderingDebounce: Duration = .milliseconds(80)
+    //    ) {
+    //        self.imageLoader = imageLoader ?? PhotoImageLoader()
+    //        self.editingEngine = editingEngine ?? PhotoEditingEngine()
+    //        self.renderingDebounce = renderingDebounce
+    //    }
     
     init(
         imageLoader: (any PhotoImageLoading)? = nil,
@@ -153,6 +153,30 @@ final class PhotoEditorViewModel {
     
     var selectedFilter: PhotoFilter {
         editState.filter
+    }
+    
+    var transform: PhotoTransform {
+        editState.transform
+    }
+    
+    var rotation: PhotoRotation {
+        transform.rotation
+    }
+    
+    var straightenAngle: Double {
+        transform.straightenAngle
+    }
+    
+    var isFlippedHorizontally: Bool {
+        transform.isFlippedHorizontally
+    }
+    
+    var isFlippedVertically: Bool {
+        transform.isFlippedVertically
+    }
+    
+    var hasRotationEdits: Bool {
+        transform.hasRotation || transform.hasFlip
     }
     
     /// Reset 버튼 활성화 여부 등을 결정할 떄 사용 가능
@@ -847,6 +871,90 @@ final class PhotoEditorViewModel {
            thumbnailErrorMessage == nil {
 
             prepareFilterThumbnails()
+        }
+        
+    }
+    
+    // MARK: - Transform State Management
+    
+    /// 이번 코드에서는 Closure를 통해 editState에 어떤 변경을 적용할지 전달하는 것이다
+    /// inout을 사용해 상태 변경 전후의 비교, 이미지 존재 여부 검사, 렌더링 요청 등의 공통 로직을 한곳에서 관리할 수 있다
+    private func updateTransform(_ update: (inout PhotoEditState) -> Void) {
+        
+        guard hasImage, !isLoading else {
+            return
+        }
+        
+        let previousState = editState
+        
+        update(&editState)
+        
+        guard previousState != editState else {
+            return
+        }
+        
+        requestRendering()
+        
+    }
+    
+    // MARK: - Rotation
+    
+    func rotateClockwise() {
+        
+        updateTransform {
+            $0.rotateClockwise()
+        }
+        
+    }
+    
+    func rotateCounterClockwise() {
+        
+        updateTransform {
+            $0.rotateCounterClockwise()
+        }
+        
+    }
+    
+    func updateStraightenAngle(_ angle: Double) {
+        
+        updateTransform {
+            $0.setStraightenAngle(angle)
+        }
+        
+    }
+    
+    // MARK: - Reflection
+    
+    func toggleHorizontalFlip() {
+        
+        updateTransform {
+            $0.toggleHorizontalFlip()
+        }
+        
+    }
+    
+    func toggleVerticalFlip() {
+        
+        updateTransform {
+            $0.toggleVerticalFlip()
+        }
+        
+    }
+    
+    // MARK: - Rotation Reset
+    
+    func resetStraighten() {
+        
+        updateTransform {
+            $0.resetStraighten()
+        }
+        
+    }
+    
+    func resetRotationAndFlip() {
+        
+        updateTransform {
+            $0.resetRotationAndFlip()
         }
         
     }

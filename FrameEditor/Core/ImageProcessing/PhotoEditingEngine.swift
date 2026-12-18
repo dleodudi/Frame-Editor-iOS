@@ -84,10 +84,19 @@ actor PhotoEditingEngine: PhotoEditing {
         
         try Task.checkCancellation()
         
+        // 5. 회전 및 반전 적용
+        
+        let transformedImage = try PhotoGeometryProcessor.apply(
+            to: filteredImage,
+            transform: state.transform
+        )
+        
+        try Task.checkCancellation()
+        
         // 5. 최종 이미지 렌더링
         
         let renderedImage = try makeRenderedImage(
-            from: filteredImage,
+            from: transformedImage,
             scale: image.scale
         )
         

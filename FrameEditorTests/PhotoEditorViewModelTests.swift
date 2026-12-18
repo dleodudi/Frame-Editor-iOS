@@ -2265,4 +2265,424 @@ struct PhotoEditorViewModelTests {
         #expect(count == 2)
     }
     
+    @Test("Rotation without image does not change state")
+    func rotationWithoutImage() async {
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage()
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        viewModel.rotateClockwise()
+        viewModel.rotateCounterClockwise()
+        viewModel.updateStraightenAngle(30)
+        viewModel.toggleHorizontalFlip()
+        viewModel.toggleVerticalFlip()
+
+        #expect(viewModel.transform.isIdentity)
+        #expect(!viewModel.hasRotationEdits)
+        #expect(!viewModel.isRendering)
+
+        let callCount = await engine.renderCallCount
+
+        #expect(callCount == 0)
+    }
+    
+    @Test("Clockwise rotation requests rendering")
+    func clockwiseRotation() async {
+
+        let original = makeImage(color: .red)
+        let rendered = makeImage(color: .blue)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: rendered
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.rotateClockwise()
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.rotation == .ninety)
+        #expect(viewModel.hasRotationEdits)
+        #expect(viewModel.originalImage === original)
+        #expect(viewModel.editedImage === rendered)
+        #expect(viewModel.isPreviewUpToDate)
+
+        let states = await engine.receivedStates
+
+        #expect(states.count == 1)
+
+        #expect(
+            states.last?.transform.rotation == .ninety
+        )
+    }
+    
+    @Test("Counterclockwise rotation updates state")
+    func counterclockwiseRotation() async {
+
+        let original = makeImage()
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.rotateCounterClockwise()
+
+        await viewModel.waitForRendering()
+
+        #expect(
+            viewModel.rotation == .twoSeventy
+        )
+
+        let states = await engine.receivedStates
+
+        #expect(
+            states.last?.transform.rotation == .twoSeventy
+        )
+    }
+    
+    @Test("Four clockwise rotations restore original image")
+    func fullRotationRestoresOriginal() async {
+
+        let original = makeImage(color: .red)
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(original)]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        for _ in 0..<4 {
+
+            viewModel.rotateClockwise()
+
+            await viewModel.waitForRendering()
+        }
+
+        #expect(viewModel.rotation == .zero)
+        #expect(viewModel.transform.isIdentity)
+        #expect(viewModel.editState.isIdentity)
+
+        #expect(viewModel.editedImage == nil)
+        #expect(viewModel.displayImage === original)
+        #expect(viewModel.isPreviewUpToDate)
+
+        let callCount = await engine.renderCallCount
+
+        #expect(callCount == 3)
+    }
+    
+    @Test("Rapid straighten changes render latest angle")
+    func rendersLatestStraightenAngle() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(makeImage())]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .milliseconds(80)
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateStraightenAngle(5)
+        viewModel.updateStraightenAngle(10)
+        viewModel.updateStraightenAngle(15)
+        viewModel.updateStraightenAngle(20)
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.straightenAngle == 20)
+
+        let states = await engine.receivedStates
+
+        #expect(states.count == 1)
+
+        #expect(
+            states.last?.transform.straightenAngle == 20
+        )
+    }
+    
+    @Test("Duplicate straighten angle does not render again")
+    func avoidsDuplicateStraightenRendering() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(makeImage())]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateStraightenAngle(15)
+
+        await viewModel.waitForRendering()
+
+        viewModel.updateStraightenAngle(15)
+
+        await viewModel.waitForRendering()
+
+        let callCount = await engine.renderCallCount
+
+        #expect(callCount == 1)
+    }
+    
+    @Test("Horizontal and vertical flips update state")
+    func flipStateManagement() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(makeImage())]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.toggleHorizontalFlip()
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.isFlippedHorizontally)
+        #expect(!viewModel.isFlippedVertically)
+
+        viewModel.toggleVerticalFlip()
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.isFlippedHorizontally)
+        #expect(viewModel.isFlippedVertically)
+
+        let states = await engine.receivedStates
+
+        #expect(
+            states.last?.transform.isFlippedHorizontally == true
+        )
+
+        #expect(
+            states.last?.transform.isFlippedVertically == true
+        )
+
+        viewModel.toggleHorizontalFlip()
+        viewModel.toggleVerticalFlip()
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.transform.isIdentity)
+        #expect(viewModel.editedImage == nil)
+    }
+    
+    @Test("Reset straighten preserves rotation and flip")
+    func resetStraightenPreservesTransform() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(makeImage())]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.rotateClockwise()
+        viewModel.toggleHorizontalFlip()
+        viewModel.updateStraightenAngle(20)
+
+        await viewModel.waitForRendering()
+
+        viewModel.resetStraighten()
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.straightenAngle == 0)
+        #expect(viewModel.rotation == .ninety)
+        #expect(viewModel.isFlippedHorizontally)
+        #expect(viewModel.hasRotationEdits)
+    }
+    
+    @Test("Reset rotation preserves adjustment and filter")
+    func resetRotationPreservesOtherEdits() async {
+
+        let loader = MockPhotoImageLoader(
+            results: [.success(makeImage())]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.updateAdjustment(
+            0.3,
+            for: .brightness
+        )
+
+        viewModel.selectFilter(.sepia)
+
+        viewModel.rotateClockwise()
+        viewModel.updateStraightenAngle(15)
+        viewModel.toggleHorizontalFlip()
+        viewModel.toggleVerticalFlip()
+
+        await viewModel.waitForRendering()
+
+        viewModel.resetRotationAndFlip()
+
+        await viewModel.waitForRendering()
+
+        #expect(viewModel.transform.isIdentity)
+
+        #expect(
+            viewModel.adjustment.brightness == 0.3
+        )
+
+        #expect(viewModel.selectedFilter == .sepia)
+
+        #expect(!viewModel.hasRotationEdits)
+        #expect(viewModel.hasEdits)
+
+        let states = await engine.receivedStates
+
+        #expect(
+            states.last?.transform.isIdentity == true
+        )
+
+        #expect(
+            states.last?.filter == .sepia
+        )
+    }
+    
+    @Test("New photo resets rotation and reflection")
+    func newPhotoResetsTransform() async {
+
+        let firstImage = makeImage(color: .red)
+        let secondImage = makeImage(color: .green)
+
+        let loader = MockPhotoImageLoader(
+            results: [
+                .success(firstImage),
+                .success(secondImage)
+            ]
+        )
+
+        let engine = MockPhotoEditingEngine(
+            resultImage: makeImage(color: .blue)
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader,
+            editingEngine: engine,
+            renderingDebounce: .zero
+        )
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        viewModel.rotateClockwise()
+        viewModel.updateStraightenAngle(25)
+        viewModel.toggleHorizontalFlip()
+
+        await viewModel.waitForRendering()
+
+        await viewModel.loadPhoto(
+            from: MockPhotoSource()
+        )
+
+        #expect(viewModel.originalImage === secondImage)
+        #expect(viewModel.editedImage == nil)
+        #expect(viewModel.transform.isIdentity)
+        #expect(!viewModel.hasRotationEdits)
+        #expect(viewModel.displayImage === secondImage)
+    }
+    
 }
