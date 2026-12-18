@@ -917,8 +917,9 @@ final class PhotoEditorViewModel {
     
     func updateStraightenAngle(_ angle: Double) {
         
-        updateTransform {
-            $0.setStraightenAngle(angle)
+        updateTransform { state in
+            
+            state.setDisplayStraightenAngle(angle)
         }
         
     }

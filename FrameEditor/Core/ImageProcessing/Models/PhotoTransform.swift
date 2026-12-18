@@ -87,7 +87,30 @@ nonisolated struct PhotoTransform: Codable, Equatable, Sendable {
     /// 화면에서 보이는 회전 방향이 반대로 변경된다.
     /// 두 축 모두 반전된 경우에는 회전 방향이 유지된다.
     var isRotationDirectionReversed: Bool {
+        
         isFlippedHorizontally != isFlippedVertically
+        
+    }
+    
+    /// 현재 반전 상태를 고려한 사용자 기준 회전 각도
+    var displayRotationDegrees: Double {
+
+        guard isRotationDirectionReversed else {
+            return rotation.degrees
+        }
+
+        return (360 - rotation.degrees)
+            .truncatingRemainder(dividingBy: 360)
+        
+    }
+
+    /// 현재 반전 상태를 고려한 사용자 기준 미세 회전 각도
+    var displayStraightenAngle: Double {
+
+        isRotationDirectionReversed
+            ? -straightenAngle
+            : straightenAngle
+        
     }
     
 }
@@ -134,6 +157,18 @@ extension PhotoTransform {
 
         straightenAngle = Self.clampedAngle(angle)
 
+    }
+    
+    /// 사용자 기준 미세 회전 각도를
+    /// 내부 렌더링 각도로 변환하여 저장한다.
+    mutating func setDisplayStraightenAngle(_ angle: Double) {
+
+        let renderingAngle = isRotationDirectionReversed
+            ? -angle
+            : angle
+
+        setStraightenAngle(renderingAngle)
+        
     }
 
     mutating func toggleHorizontalFlip() {

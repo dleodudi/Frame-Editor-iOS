@@ -231,4 +231,138 @@ struct PhotoTransformTests {
         #expect(transform.straightenAngle == 45)
     }
     
+    @Test(
+        "Rotation direction depends on reflection parity",
+        arguments: [false, true],
+        [false, true]
+    )
+    func rotationDirection(
+        horizontal: Bool,
+        vertical: Bool
+    ) {
+
+        let transform = PhotoTransform(
+            isFlippedHorizontally: horizontal,
+            isFlippedVertically: vertical
+        )
+
+        #expect(
+            transform.isRotationDirectionReversed
+                == (horizontal != vertical)
+        )
+    }
+    
+    @Test(
+        "Clockwise rotation respects reflection state",
+        arguments: [false, true],
+        [false, true]
+    )
+    func clockwiseRotationWithReflection(
+        horizontal: Bool,
+        vertical: Bool
+    ) {
+
+        var transform = PhotoTransform(
+            isFlippedHorizontally: horizontal,
+            isFlippedVertically: vertical
+        )
+
+        transform.rotateClockwise()
+
+        let expectedRotation: PhotoRotation =
+            horizontal != vertical
+                ? .twoSeventy
+                : .ninety
+
+        #expect(transform.rotation == expectedRotation)
+
+        #expect(transform.displayRotationDegrees == 90)
+    }
+    
+    @Test(
+        "Counterclockwise rotation respects reflection state",
+        arguments: [false, true],
+        [false, true]
+    )
+    func counterClockwiseRotationWithReflection(
+        horizontal: Bool,
+        vertical: Bool
+    ) {
+
+        var transform = PhotoTransform(
+            isFlippedHorizontally: horizontal,
+            isFlippedVertically: vertical
+        )
+
+        transform.rotateCounterClockwise()
+
+        let expectedRotation: PhotoRotation =
+            horizontal != vertical
+                ? .ninety
+                : .twoSeventy
+
+        #expect(transform.rotation == expectedRotation)
+
+        #expect(transform.displayRotationDegrees == 270)
+    }
+    
+    @Test(
+        "Straighten angle respects reflection state",
+        arguments: [false, true],
+        [false, true]
+    )
+    func straightenWithReflection(
+        horizontal: Bool,
+        vertical: Bool
+    ) {
+
+        var transform = PhotoTransform(
+            isFlippedHorizontally: horizontal,
+            isFlippedVertically: vertical
+        )
+
+        transform.setDisplayStraightenAngle(15)
+
+        let expectedAngle: Double =
+            horizontal != vertical ? -15 : 15
+
+        #expect(transform.straightenAngle == expectedAngle)
+
+        #expect(transform.displayStraightenAngle == 15)
+    }
+    
+    @Test("Display straighten angle respects valid range")
+    func displayStraightenClamping() {
+
+        var transform = PhotoTransform(
+            isFlippedHorizontally: true
+        )
+
+        transform.setDisplayStraightenAngle(100)
+
+        #expect(transform.straightenAngle == -45)
+        #expect(transform.displayStraightenAngle == 45)
+
+        transform.setDisplayStraightenAngle(-100)
+
+        #expect(transform.straightenAngle == 45)
+        #expect(transform.displayStraightenAngle == -45)
+    }
+    
+    @Test("Reset straighten preserves reflection state")
+    func resetDisplayStraighten() {
+
+        var transform = PhotoTransform(
+            isFlippedHorizontally: true
+        )
+
+        transform.setDisplayStraightenAngle(20)
+
+        transform.resetStraighten()
+
+        #expect(transform.straightenAngle == 0)
+        #expect(transform.displayStraightenAngle == 0)
+        #expect(transform.isFlippedHorizontally)
+    }
+    
 }

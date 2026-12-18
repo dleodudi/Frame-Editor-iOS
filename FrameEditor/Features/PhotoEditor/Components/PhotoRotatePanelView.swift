@@ -67,12 +67,19 @@ private extension PhotoRotatePanelView {
             
             Spacer()
             
-            Text("\(transform.rotation.degrees)°")
-                .font(AppTypography.caption)
-                .foregroundStyle(
-                    AppColors.secondaryText
+            // Text("\(transform.rotation.degrees)°")
+            // Text("\(transform.displayRotationDegrees)°")
+            Text(
+                String(
+                    format: "%.0f°",
+                    transform.displayRotationDegrees
                 )
-                .monospacedDigit()
+            )
+            .font(AppTypography.caption)
+            .foregroundStyle(
+                AppColors.secondaryText
+            )
+            .monospacedDigit()
             
             Button(action: onResetAll) {
                 
@@ -103,7 +110,8 @@ private extension PhotoRotatePanelView {
         
         Binding(
             get: {
-                transform.straightenAngle
+                // transform.straightenAngle
+                transform.displayStraightenAngle
             },
             set: {
                 onStraightenChanged($0)
@@ -128,8 +136,9 @@ private extension PhotoRotatePanelView {
                 
                 Text(
                     String(
-                        format: "%.1f",
-                        transform.straightenAngle
+                        format: "%.1f°",
+                        // transform.straightenAngle
+                        transform.displayStraightenAngle
                     )
                 )
                 .font(AppTypography.caption)
@@ -167,13 +176,13 @@ private extension PhotoRotatePanelView {
                 /// View는 상태를 표시하고 사용자 입력을 전달하는 역할만 수행한다
                 /// 실제 상태 변경과 렌더링 여부는 ViewModel이 결정하는 구조다
                 value: straightenBinding,
-                in: -45...45,
+                in: PhotoTransform.straightenRange,
                 step: 0.5
             )
             .tint(AppColors.accent)
             .accessibilityLabel("Straighten angle")
             
-            HStack {
+            /*HStack {
                 
                 Text("-45°")
                 
@@ -185,6 +194,27 @@ private extension PhotoRotatePanelView {
                 
                 Text("45°")
                 
+            }*/
+            HStack {
+                Text(
+                    String(
+                        format: "%.0f°",
+                        PhotoTransform.straightenRange.lowerBound
+                    )
+                )
+
+                Spacer()
+
+                Text("0°")
+
+                Spacer()
+
+                Text(
+                    String(
+                        format: "%.0f°",
+                        PhotoTransform.straightenRange.upperBound
+                    )
+                )
             }
             .font(AppTypography.small)
             .foregroundStyle(
@@ -256,7 +286,8 @@ private struct PhotoRotatePanelPreview: View {
                 transform.rotateClockwise()
             },
             onStraightenChanged: { angle in
-                transform.setStraightenAngle(angle)
+                // transform.setStraightenAngle(angle)
+                transform.setDisplayStraightenAngle(angle)
             },
             onFlipHorizontal: {
                 transform.toggleHorizontalFlip()

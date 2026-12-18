@@ -137,6 +137,15 @@ extension PhotoEditState {
         
     }
     
+    /// 사용자 기준 미세 회전 각도 변경
+    mutating func setDisplayStraightenAngle(
+        _ angle: Double
+    ) {
+
+        transform.setDisplayStraightenAngle(angle)
+        
+    }
+    
     // MARK: - Reflection
     
     mutating func toggleHorizontalFlip() {
