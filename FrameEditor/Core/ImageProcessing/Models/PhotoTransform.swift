@@ -83,21 +83,50 @@ nonisolated struct PhotoTransform: Codable, Equatable, Sendable {
         
     }
     
+    /// 하나의 축에만 반전이 적용되면
+    /// 화면에서 보이는 회전 방향이 반대로 변경된다.
+    /// 두 축 모두 반전된 경우에는 회전 방향이 유지된다.
+    var isRotationDirectionReversed: Bool {
+        isFlippedHorizontally != isFlippedVertically
+    }
+    
 }
 
 // MARK: - Transform Updates
 
 extension PhotoTransform {
 
-    mutating func rotateClockwise() {
+    /*mutating func rotateClockwise() {
 
         rotation = rotation.clockwise
         
-    }
+    }*/
 
-    mutating func rotateCounterClockwise() {
+    /*mutating func rotateCounterClockwise() {
 
         rotation = rotation.counterClockwise
+        
+    }*/
+    
+    /// 화면에 표시된 이미지를 기준으로 시계 방향 회전
+    mutating func rotateClockwise() {
+
+        if isRotationDirectionReversed {
+            rotation = rotation.counterClockwise
+        } else {
+            rotation = rotation.clockwise
+        }
+        
+    }
+
+    /// 화면에 표시된 이미지를 기준으로 반시계 방향 회전
+    mutating func rotateCounterClockwise() {
+
+        if isRotationDirectionReversed {
+            rotation = rotation.clockwise
+        } else {
+            rotation = rotation.counterClockwise
+        }
         
     }
 
