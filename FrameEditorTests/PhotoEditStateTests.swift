@@ -237,4 +237,144 @@ struct PhotoEditStateTests {
         #expect(decodedState == state)
     }
     
+    @Test("Transform participates in edit state")
+    func transformIntegration() {
+
+        var state = PhotoEditState.identity
+
+        state.rotateClockwise()
+
+        #expect(state.transform.rotation == .ninety)
+
+        #expect(!state.isIdentity)
+
+        #expect(state.adjustment.isIdentity)
+
+        #expect(state.filter == .original)
+    }
+    
+    @Test("Reset transform preserves adjustment and filter")
+    func resetTransformPreservesOtherEdits() {
+
+        var state = PhotoEditState.identity
+
+        state.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        state.selectFilter(.sepia)
+
+        state.rotateClockwise()
+
+        state.toggleHorizontalFlip()
+
+        state.resetTransform()
+
+        #expect(state.transform.isIdentity)
+
+        #expect(state.adjustment.brightness == 0.5)
+
+        #expect(state.filter == .sepia)
+    }
+    
+    @Test("Reset all includes geometric transformations")
+    func resetAllIncludingTransform() {
+
+        var state = PhotoEditState.identity
+
+        state.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        state.selectFilter(.sepia)
+
+        state.rotateClockwise()
+
+        state.toggleHorizontalFlip()
+
+        state.setCropRect(
+            PhotoCropRect(
+                x: 0.25,
+                y: 0.25,
+                width: 0.5,
+                height: 0.5
+            )
+        )
+
+        state.resetAll()
+
+        #expect(state.isIdentity)
+
+        #expect(state.adjustment.isIdentity)
+
+        #expect(state.filter.isIdentity)
+
+        #expect(state.transform.isIdentity)
+    }
+    
+    @Test("Legacy edit state decodes with identity transform")
+    func decodesLegacyEditState() throws {
+
+        let json = """
+        {
+            "adjustment": {
+                "brightness": 0.5,
+                "contrast": 1.0,
+                "saturation": 1.0
+            },
+            "filter": "sepia"
+        }
+        """
+
+        let state = try JSONDecoder().decode(
+            PhotoEditState.self,
+            from: Data(json.utf8)
+        )
+
+        #expect(state.adjustment.brightness == 0.5)
+
+        #expect(state.filter == .sepia)
+
+        #expect(state.transform.isIdentity)
+    }
+    
+    @Test("Complete edit state survives Codable round trip")
+    func completeEditStateRoundTrip() throws {
+
+        var state = PhotoEditState.identity
+
+        state.updateAdjustment(
+            0.5,
+            for: .brightness
+        )
+
+        state.selectFilter(.sepia)
+
+        state.rotateClockwise()
+
+        state.setStraightenAngle(15)
+
+        state.toggleHorizontalFlip()
+
+        state.setCropRect(
+            PhotoCropRect(
+                x: 0.25,
+                y: 0.25,
+                width: 0.5,
+                height: 0.5
+            )
+        )
+
+        let data = try JSONEncoder().encode(state)
+
+        let decoded = try JSONDecoder().decode(
+            PhotoEditState.self,
+            from: data
+        )
+
+        #expect(decoded == state)
+    }
+    
 }

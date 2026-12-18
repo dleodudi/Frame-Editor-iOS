@@ -16,14 +16,19 @@ nonisolated struct PhotoEditState: Codable, Equatable, Sendable {
     
     private(set) var filter: PhotoFilter
     
+    private(set) var transform: PhotoTransform
+    
     init(
         adjustment: PhotoAdjustment = .identity,
-        filter: PhotoFilter = .original
+        filter: PhotoFilter = .original,
+        transform: PhotoTransform = .identity
     ) {
         
         self.adjustment = adjustment
         
         self.filter = filter
+        
+        self.transform = transform
         
     }
     
@@ -33,7 +38,9 @@ nonisolated struct PhotoEditState: Codable, Equatable, Sendable {
         
         /// 기존에는 Adjustment만 확인하면 됐지만, 이제 밝기, 대비, 채도가 모두 기본값이더라도 필터가 적용되어 있다면 렌더링해야 한다
         /// 두 조건 모두 만족해야 원본 이미지 상태인 것이다
-        adjustment.isIdentity && filter.isIdentity
+        adjustment.isIdentity
+        && filter.isIdentity
+        && transform.isIdentity
         
     }
     
@@ -95,6 +102,119 @@ nonisolated struct PhotoEditState: Codable, Equatable, Sendable {
     mutating func resetAll() {
         
         self = .identity
+        
+    }
+    
+}
+
+// MARK: - Transform
+
+extension PhotoEditState {
+    
+    mutating func rotateClockwise() {
+        
+        transform.rotateClockwise()
+        
+    }
+    
+    mutating func rotateCounterClockwise() {
+        
+        transform.rotateCounterClockwise()
+        
+    }
+    
+    mutating func setStraightenAngle(_ angle: Double) {
+        
+        transform.setStraightenAngle(angle)
+        
+    }
+    
+    mutating func toggleHorizontalFlip() {
+        
+        transform.toggleHorizontalFlip()
+        
+    }
+    
+    mutating func toggleVerticalFlip() {
+        
+        transform.toggleVerticalFlip()
+        
+    }
+    
+    mutating func setCropRect(_ rect: PhotoCropRect) {
+        
+        transform.setCropRect(rect)
+        
+    }
+    
+    mutating func resetRotation() {
+        
+        transform.resetRotation()
+        
+    }
+    
+    mutating func resetStraighten() {
+        
+        transform.resetStraighten()
+        
+    }
+    
+    mutating func resetFlip() {
+        
+        transform.resetFlip()
+        
+    }
+    
+    mutating func resetCrop() {
+        
+        transform.resetCrop()
+        
+    }
+    
+    mutating func resetTransform() {
+        
+        transform.resetAll()
+        
+    }
+    
+}
+
+// MARK: - Codable
+
+extension PhotoEditState {
+
+    private enum CodingKeys: String, CodingKey {
+
+        case adjustment
+        case filter
+        case transform
+        
+    }
+
+    init(from decoder: Decoder) throws {
+
+        let container = try decoder.container(
+            keyedBy: CodingKeys.self
+        )
+
+        self.init(
+            
+            adjustment: try container.decodeIfPresent(
+                PhotoAdjustment.self,
+                forKey: .adjustment
+            ) ?? .identity,
+
+            filter: try container.decodeIfPresent(
+                PhotoFilter.self,
+                forKey: .filter
+            ) ?? .original,
+
+            transform: try container.decodeIfPresent(
+                PhotoTransform.self,
+                forKey: .transform
+            ) ?? .identity
+            
+        )
         
     }
     
