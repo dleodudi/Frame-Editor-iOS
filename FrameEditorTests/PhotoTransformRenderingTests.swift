@@ -656,3 +656,193 @@ extension PhotoTransformRenderingTests {
     }
     
 }
+
+// MARK: - Crop Tests
+
+extension PhotoTransformRenderingTests {
+    
+    @Test(
+        "Crop extracts the correct image quadrant",
+        arguments: [0, 1, 2, 3]
+    )
+    func cropQuadrant(
+        index: Int
+    ) async throws {
+
+        let image = makeImage()
+
+        let originalPixels = try quadrantPixels(
+            from: image
+        )
+
+        let engine = PhotoEditingEngine()
+
+        let cropRect = PhotoCropRect(
+            x: index % 2 == 0 ? 0 : 0.5,
+            y: index < 2 ? 0 : 0.5,
+            width: 0.5,
+            height: 0.5
+        )
+
+        var state = PhotoEditState.identity
+
+        state.setCropRect(cropRect)
+
+        let result = try await engine.render(
+            image: image,
+            state: state
+        )
+
+        let cgImage = try #require(result.cgImage)
+
+        #expect(cgImage.width == 60)
+        #expect(cgImage.height == 45)
+
+        let resultPixel = try pixelRGBA(
+            from: result,
+            x: cgImage.width / 2,
+            y: cgImage.height / 2
+        )
+
+        #expect(
+            pixelsMatch(
+                resultPixel,
+                originalPixels[index]
+            )
+        )
+    }
+    
+    @Test("Crop extracts the correct region after rotation")
+    func cropAfterRotation() async throws {
+
+        let image = makeImage()
+
+        let originalPixels = try quadrantPixels(
+            from: image
+        )
+
+        let engine = PhotoEditingEngine()
+
+        var state = PhotoEditState.identity
+
+        state.rotateClockwise()
+
+        state.setCropRect(
+            PhotoCropRect(
+                x: 0,
+                y: 0,
+                width: 0.5,
+                height: 0.5
+            )
+        )
+
+        let result = try await engine.render(
+            image: image,
+            state: state
+        )
+
+        let cgImage = try #require(result.cgImage)
+
+        #expect(cgImage.width == 45)
+        #expect(cgImage.height == 60)
+
+        let resultPixel = try pixelRGBA(
+            from: result,
+            x: cgImage.width / 2,
+            y: cgImage.height / 2
+        )
+
+        // 시계 방향 90도 회전 후 좌측 상단은
+        // 원본 이미지의 좌측 하단 영역이다.
+        #expect(
+            pixelsMatch(
+                resultPixel,
+                originalPixels[2]
+            )
+        )
+    }
+    
+    @Test("Crop extracts the correct region after reflection")
+    func cropAfterReflection() async throws {
+
+        let image = makeImage()
+
+        let originalPixels = try quadrantPixels(
+            from: image
+        )
+
+        let engine = PhotoEditingEngine()
+
+        var state = PhotoEditState.identity
+
+        state.toggleHorizontalFlip()
+
+        state.setCropRect(
+            PhotoCropRect(
+                x: 0,
+                y: 0,
+                width: 0.5,
+                height: 0.5
+            )
+        )
+
+        let result = try await engine.render(
+            image: image,
+            state: state
+        )
+
+        let cgImage = try #require(result.cgImage)
+
+        #expect(cgImage.width == 60)
+        #expect(cgImage.height == 45)
+
+        let resultPixel = try pixelRGBA(
+            from: result,
+            x: cgImage.width / 2,
+            y: cgImage.height / 2
+        )
+
+        // 좌우 반전 후 좌측 상단은
+        // 원본 이미지의 우측 상단 영역이다.
+        #expect(
+            pixelsMatch(
+                resultPixel,
+                originalPixels[1]
+            )
+        )
+    }
+    
+    @Test("Crop preserves original image scale")
+    func cropPreservesScale() async throws {
+
+        let image = makeImage(
+            scale: 2
+        )
+
+        let engine = PhotoEditingEngine()
+
+        var state = PhotoEditState.identity
+
+        state.setCropRect(
+            PhotoCropRect(
+                x: 0,
+                y: 0,
+                width: 0.5,
+                height: 0.5
+            )
+        )
+
+        let result = try await engine.render(
+            image: image,
+            state: state
+        )
+
+        let cgImage = try #require(result.cgImage)
+
+        #expect(result.scale == image.scale)
+
+        #expect(cgImage.width == 120)
+        #expect(cgImage.height == 90)
+    }
+    
+}

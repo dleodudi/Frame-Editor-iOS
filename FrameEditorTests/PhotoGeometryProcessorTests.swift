@@ -200,4 +200,177 @@ struct PhotoGeometryProcessorTests {
         }
     }
     
+    @Test("Crop extracts the selected image region")
+    func cropImageRegion() throws {
+
+        let image = makeImage(
+            width: 120,
+            height: 80
+        )
+
+        let result = try PhotoGeometryProcessor.apply(
+            to: image,
+            transform: PhotoTransform(
+                cropRect: PhotoCropRect(
+                    x: 0.25,
+                    y: 0.25,
+                    width: 0.5,
+                    height: 0.5
+                )
+            )
+        )
+
+        #expect(result.extent.width == 60)
+        #expect(result.extent.height == 40)
+        #expect(result.extent.origin == .zero)
+    }
+    
+    @Test("Identity crop preserves image extent")
+    func identityCrop() throws {
+
+        let image = makeImage(
+            width: 120,
+            height: 80
+        )
+
+        let result = try PhotoGeometryProcessor.apply(
+            to: image,
+            transform: PhotoTransform(
+                cropRect: .identity
+            )
+        )
+
+        #expect(result.extent == image.extent)
+    }
+    
+    @Test("Crop supports odd image dimensions")
+    func cropOddDimensions() throws {
+
+        let image = makeImage(
+            width: 121,
+            height: 91
+        )
+
+        let result = try PhotoGeometryProcessor.apply(
+            to: image,
+            transform: PhotoTransform(
+                cropRect: PhotoCropRect(
+                    x: 0,
+                    y: 0,
+                    width: 0.5,
+                    height: 0.5
+                )
+            )
+        )
+
+        #expect(result.extent.width == 61)
+        #expect(result.extent.height == 46)
+        #expect(result.extent.origin == .zero)
+    }
+    
+    @Test("Crop normalizes non-zero image origins")
+    func cropNonZeroOrigin() throws {
+
+        let image = makeImage(
+            width: 120,
+            height: 80,
+            origin: CGPoint(
+                x: -50,
+                y: 100
+            )
+        )
+
+        let result = try PhotoGeometryProcessor.apply(
+            to: image,
+            transform: PhotoTransform(
+                cropRect: PhotoCropRect(
+                    x: 0.25,
+                    y: 0.25,
+                    width: 0.5,
+                    height: 0.5
+                )
+            )
+        )
+
+        #expect(result.extent.width == 60)
+        #expect(result.extent.height == 40)
+        #expect(result.extent.origin == .zero)
+    }
+    
+    @Test("Crop uses rotated image dimensions")
+    func rotationThenCrop() throws {
+
+        let image = makeImage(
+            width: 120,
+            height: 80
+        )
+
+        let result = try PhotoGeometryProcessor.apply(
+            to: image,
+            transform: PhotoTransform(
+                rotation: .ninety,
+                cropRect: PhotoCropRect(
+                    x: 0,
+                    y: 0,
+                    width: 0.5,
+                    height: 0.25
+                )
+            )
+        )
+
+        #expect(result.extent.width == 40)
+        #expect(result.extent.height == 30)
+        #expect(result.extent.origin == .zero)
+    }
+    
+    @Test("Crop preserves at least one pixel")
+    func minimumCropSize() throws {
+
+        let image = makeImage(
+            width: 120,
+            height: 80
+        )
+
+        let result = try PhotoGeometryProcessor.apply(
+            to: image,
+            transform: PhotoTransform(
+                cropRect: PhotoCropRect(
+                    x: 0,
+                    y: 0,
+                    width: 0.001,
+                    height: 0.001
+                )
+            )
+        )
+
+        #expect(result.extent.width == 1)
+        #expect(result.extent.height == 1)
+        #expect(result.extent.origin == .zero)
+    }
+    
+    @Test("Crop avoids floating-point boundary expansion")
+    func cropFloatingPointBoundary() throws {
+
+        let image = makeImage(
+            width: 1000,
+            height: 1000
+        )
+
+        let result = try PhotoGeometryProcessor.apply(
+            to: image,
+            transform: PhotoTransform(
+                cropRect: PhotoCropRect(
+                    x: 0.1,
+                    y: 0.1,
+                    width: 0.2,
+                    height: 0.2
+                )
+            )
+        )
+
+        #expect(result.extent.width == 200)
+        #expect(result.extent.height == 200)
+        #expect(result.extent.origin == .zero)
+    }
+    
 }

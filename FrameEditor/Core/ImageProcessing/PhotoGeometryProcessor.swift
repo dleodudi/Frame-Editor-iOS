@@ -11,6 +11,7 @@ import CoreGraphics
 
 nonisolated enum PhotoGeometryProcessor {
 
+    /*
     static func apply(
         to image: CIImage,
         transform: PhotoTransform
@@ -40,6 +41,50 @@ nonisolated enum PhotoGeometryProcessor {
         // 최종 이미지 좌표 보정
         return try normalizeExtent(
             of: reflectedImage
+        )
+        
+    }*/
+    
+    static func apply(to image: CIImage, transform: PhotoTransform) throws -> CIImage {
+        
+        // 회전, 반전, Crop이 모두 없다면 기존 이미지를 그대로 반환한다.
+        guard transform.hasRotation
+                || transform.hasFlip
+                || transform.hasCrop
+        else {
+                return image
+        }
+        
+        try validateExtent(image.extent)
+        
+        // 1. 회전 적용
+        let rotatedImage = applyRotation(
+            to: image,
+            transform: transform
+        )
+        
+        // 2. 반전 적용
+        let reflectedImage = applyReflection(
+            to: rotatedImage,
+            transform: transform
+        )
+        
+        // 3. 전체 반환 이미지의 좌표 정규화
+        /// Crop 영역은 회전 및 반전이 완료됨
+        /// 전체 이미지의 정규화 좌표를 기준으로 한다.
+        let normalizedImage = try normalizeExtent(
+            of: reflectedImage
+        )
+        
+        // 4. Crop 적용
+        let croppedImage = try applyCrop(
+            to: normalizedImage,
+            cropRect: transform.cropRect
+        )
+        
+        // 5. Crop 결과 이미지의 좌표 정규화
+        return try normalizeExtent(
+            of: croppedImage
         )
         
     }
@@ -279,6 +324,111 @@ private extension PhotoGeometryProcessor {
         return translatedImage.cropped(
             to: normalizedExtent
         )
+        
+    }
+    
+}
+
+// MARK: - Crop
+
+private extension PhotoGeometryProcessor {
+    
+    static func applyCrop(
+        to image: CIImage,
+        cropRect: PhotoCropRect
+    ) throws -> CIImage {
+        
+        // 전체 이미지 영역이라면 불필요한 Crop 처리를 수행하지 않는다.
+        guard !cropRect.isIdentity else {
+            return image
+        }
+        
+        let extent = image.extent
+        
+        try validateExtent(extent)
+        
+        // 정규화 좌표를 실제 픽셀 좌표로 변환
+        let pixelRect = makeCropPixelRect(
+            from: cropRect,
+            in: extent
+        )
+        
+        // 이미지 경계를 벗어나지 않도록 제한
+        let boundedRect = pixelRect.intersection(
+            extent
+        )
+        
+        try validateExtent(boundedRect)
+        
+        // 실제 이미지 영역 추출
+        return image.cropped(
+            to: boundedRect
+        )
+        
+    }
+    
+    /// 좌측 상단 기준 정규화 좌표를 Core Image의 실제 픽셀 좌표로 변환한다
+    static func makeCropPixelRect(
+        from cropRect: PhotoCropRect,
+        in extent: CGRect
+    ) -> CGRect {
+        
+        let x = CGFloat(cropRect.x)
+        let y = CGFloat(cropRect.y)
+        let width = CGFloat(cropRect.width)
+        let height = CGFloat(cropRect.height)
+        
+        // 좌측 상단 기준 X 좌표 변환
+        let minX = extent.minX + x * extent.width
+        let maxX = extent.minX + (x + width) * extent.width
+        
+        // 좌측 상단 기준 Y 좌표를 Core Image의 좌측 하단 기준으로 변환
+        let minY = extent.minY + (1 - y - height) * extent.height
+        let maxY = extent.minY + (1 - y) * extent.height
+        
+        // 부동소수점 오차로 인해 정수 경계가 불필요하게 확장되는 현상을 방지
+        let alignedMinX = floor(
+            snapToPixelBoundary(minX)
+        )
+        
+        let alignedMinY = floor(
+            snapToPixelBoundary(minY)
+        )
+        
+        let alignedMaxX = ceil(
+            snapToPixelBoundary(maxX)
+        )
+        
+        let alignedMaxY = ceil(
+            snapToPixelBoundary(maxY)
+        )
+        
+        // 매우 작은 Crop 영역도 최소 1픽셀을 확보한다
+        return CGRect(
+            x: alignedMinX,
+            y: alignedMinY,
+            width: max(1, alignedMaxX - alignedMinX),
+            height: max(1, alignedMaxY - alignedMinY)
+        )
+        
+    }
+    
+    /// 정수 픽셀 경계에 매우 가까운 좌표를 해당 정수 좌표로 보정한다
+    /// ex) 300.00000000000006 -> 300
+    ///    299.99999999999994 -> 300
+    static func snapToPixelBoundary(
+        _ value: CGFloat
+    ) -> CGFloat {
+        
+        let nearestPixel = value.rounded()
+        
+        let tolerance: CGFloat = 0.0000001
+        
+        guard abs(value - nearestPixel) <= tolerance else {
+            return value
+        }
+        
+        return nearestPixel
         
     }
     
