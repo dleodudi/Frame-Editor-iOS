@@ -312,3 +312,375 @@ private extension PhotoCropInteraction {
     }
     
 }
+
+// MARK: - Resize Direction
+
+extension PhotoCropHandle {
+    
+    /// 가로 방향으로 Crop 영역이 확장되는 방향
+    var horizontalDirection: CGFloat {
+        
+        switch self {
+            
+        case .topLeft, .bottomLeft:
+            return -1
+            
+        case .topRight, .bottomRight:
+            return 1
+            
+        }
+        
+    }
+    
+    /// 세로 방향으로 Crop 영역이 확장되는 방향
+    var verticalDirection: CGFloat {
+        
+        switch self {
+            
+        case .topLeft, .topRight:
+            return -1
+            
+        case .bottomLeft, .bottomRight:
+            return 1
+            
+        }
+        
+    }
+    
+    /// Resize 중 고정되어야 하는 반대편 모서리
+    func oppositePosition(
+        in rect: CGRect
+    ) -> CGPoint {
+        
+        switch self {
+            
+        case .topLeft:
+            return CGPoint(
+                x: rect.maxX,
+                y: rect.maxY
+            )
+            
+        case .topRight:
+            return CGPoint(
+                x: rect.minX,
+                y: rect.maxY
+            )
+            
+        case .bottomLeft:
+            return CGPoint(
+                x: rect.maxX,
+                y: rect.minY
+            )
+            
+        case .bottomRight:
+            return CGPoint(
+                x: rect.minX,
+                y: rect.minY
+            )
+            
+        }
+        
+    }
+    
+}
+
+// MARK: - Aspect Ratio Resizing
+
+extension PhotoCropInteraction {
+    
+    /// 선택된 Aspect Ratio에 따라 Free Resize 또는 Fixed Resize를 수행한다
+    static func resize(
+        _ cropRect: PhotoCropRect,
+        handle: PhotoCropHandle,
+        translation: CGSize,
+        in size: CGSize,
+        aspectRatio: PhotoCropAspectRatio,
+        minimumSize: CGFloat = 44
+    ) -> PhotoCropRect {
+        
+        guard size.width.isFinite,
+              size.height.isFinite,
+              size.width > 0,
+              size.height > 0
+        else {
+            return cropRect
+        }
+        
+        /// Free 모드는 기존 Resize 로직을 재사용한다
+        guard aspectRatio.isFixed else {
+            return resize(
+                cropRect,
+                handle: handle,
+                translation: translation,
+                in: size,
+                minimumSize: minimumSize
+            )
+        }
+        
+        /// 고정 비율 계산
+        guard let ratio = aspectRatio.ratio(for: size),
+              ratio.isFinite,
+              ratio > 0
+        else {
+            return cropRect
+        }
+        
+        return resizedFixed(
+            cropRect,
+            handle: handle,
+            translation: translation,
+            in: size,
+            ratio: ratio,
+            minimumSize: minimumSize
+        )
+        
+    }
+    
+}
+
+// MARK: - Fixed Ratio Resize
+
+private extension PhotoCropInteraction {
+    
+    static func resizedFixed(
+        _ cropRect: PhotoCropRect,
+        handle: PhotoCropHandle,
+        translation: CGSize,
+        in size: CGSize,
+        ratio: CGFloat,
+        minimumSize: CGFloat
+    ) -> PhotoCropRect {
+        
+        /// 1. 입력값 검증
+        guard translation.width.isFinite,
+              translation.height.isFinite,
+              minimumSize.isFinite,
+              minimumSize > 0,
+              ratio.isFinite,
+              ratio > 0 else {
+            return cropRect
+        }
+        
+        /// 2. 기존 Crop 영역의 화면 좌표
+        let rect = screenRect(
+            from: cropRect,
+            in: size
+        )
+        
+        guard rect.width > 0,
+              rect.height > 0
+        else {
+            return cropRect
+        }
+        
+        /// 고정 비율 Resize는 이미 선택한 비율에 맞게
+        /// Crop 영역이 조정되어 있다는 것을 전제로 한다.
+        let currentRatio = rect.width / rect.height
+        
+        guard abs(currentRatio - ratio) <= max(1, ratio) * 0.000001 else {
+            return cropRect
+        }
+        
+        /// 3. 반대편 모서리를 Anchor로 사용
+        let anchor = handle.oppositePosition(
+            in: rect
+        )
+        
+        /// 4. 드래그 방향을 크기 변경 방향으로 변환
+        let deltaWidth = translation.width * handle.horizontalDirection
+        
+        let deltaHeight = translation.height * handle.verticalDirection
+        
+        /// 5. 고정 비율을 유지하는 목표 크기 계산
+        let proposedHeight = projectedHeight(
+            currentSize: rect.size,
+            deltaWidth: deltaWidth,
+            deltaHeight: deltaHeight,
+            ratio: ratio
+        )
+        
+        /// 6. 이미지 내부에서 확장 가능한 최대 크기
+        let maximumHeight = maximumFixedHeight(
+            anchor: anchor,
+            handle: handle,
+            imageSize: size,
+            ratio: ratio
+        )
+        
+        guard maximumHeight.isFinite,
+              maximumHeight > 0 else {
+            return cropRect
+        }
+        
+        /// 7. 최소 크기 계산
+        let minimumHeight = minimumFixedHeight(
+            currentSize: rect.size,
+            ratio: ratio,
+            minimumSize: minimumSize,
+            maximumHeight: maximumHeight
+        )
+        
+        /// 8. 최소 및 최대 크기 제한
+        let height = clamp(
+            proposedHeight,
+            lower: minimumHeight,
+            upper: maximumHeight
+        )
+        
+        let width = height * ratio
+        
+        /// 9. Anchor 기준으로 새로운 Crop 영역 생성
+        let resizedRect = makeFixedRect(
+            anchor: anchor,
+            handle: handle,
+            width: width,
+            height: height
+        )
+        
+        /// 10. 정규화 좌표로 반환
+        return normalizedRect(
+            from: resizedRect,
+            in: size
+        )
+        
+    }
+    
+    /// 사용자의 드래그 입력을 고정 비율 방향으로 투영한다.
+    static func projectedHeight(
+        currentSize: CGSize,
+        deltaWidth: CGFloat,
+        deltaHeight: CGFloat,
+        ratio: CGFloat
+    ) -> CGFloat {
+
+        let proposedWidth = currentSize.width + deltaWidth
+
+        let proposedHeight = currentSize.height + deltaHeight
+
+        /// 고정 비율 방향 벡터: (ratio, 1)
+        ///
+        /// 벡터 투영 공식:
+        /// dot(v, d) / dot(d, d)
+        ///
+        /// v = (proposedWidth, proposedHeight)
+        /// d = (ratio, 1)
+
+        return (proposedWidth * ratio + proposedHeight) / (ratio * ratio + 1)
+        
+    }
+    
+    /// Anchor를 기준으로 고정 비율을 유지하면서
+    /// 확장할 수 있는 최대 높이를 계산한다.
+    static func maximumFixedHeight(
+        anchor: CGPoint,
+        handle: PhotoCropHandle,
+        imageSize: CGSize,
+        ratio: CGFloat
+    ) -> CGFloat {
+
+        let availableWidth: CGFloat
+
+        let availableHeight: CGFloat
+
+        /// 가로 방향으로 확장할 수 있는 거리
+        if handle.horizontalDirection > 0 {
+
+            availableWidth =
+                imageSize.width - anchor.x
+
+        } else {
+
+            availableWidth = anchor.x
+        }
+
+        /// 세로 방향으로 확장할 수 있는 거리
+        if handle.verticalDirection > 0 {
+
+            availableHeight =
+                imageSize.height - anchor.y
+
+        } else {
+
+            availableHeight = anchor.y
+        }
+
+        /// 가로 경계가 허용하는 최대 높이
+        let heightFromWidth = availableWidth / ratio
+
+        // 두 경계 중 먼저 도달하는 쪽을 선택한다.
+        return max(
+            0,
+            min(heightFromWidth, availableHeight)
+        )
+        
+    }
+    
+    /// 고정 비율을 유지하면서
+    /// 최소 조작 크기를 만족하는 높이를 계산한다.
+    static func minimumFixedHeight(
+        currentSize: CGSize,
+        ratio: CGFloat,
+        minimumSize: CGFloat,
+        maximumHeight: CGFloat
+    ) -> CGFloat {
+
+        /// 너비가 최소 크기를 만족하기 위해 필요한 높이
+        let heightFromMinimumWidth = minimumSize / ratio
+
+        /// 너비와 높이가 모두 최소 크기를 만족하도록 한다.
+        let requiredHeight = max(
+            minimumSize,
+            heightFromMinimumWidth
+        )
+
+        /// 비율 변경 또는 화면 크기 변경으로
+        /// 기존 영역이 이미 최소 크기보다 작은 경우를 고려한다.
+        return min(
+            requiredHeight,
+            currentSize.height,
+            maximumHeight
+        )
+        
+    }
+    
+    /// 고정된 Anchor를 기준으로
+    /// 새로운 Crop 영역을 생성한다.
+    static func makeFixedRect(
+        anchor: CGPoint,
+        handle: PhotoCropHandle,
+        width: CGFloat,
+        height: CGFloat
+    ) -> CGRect {
+
+        let x: CGFloat
+
+        let y: CGFloat
+
+        if handle.horizontalDirection > 0 {
+
+            x = anchor.x
+
+        } else {
+
+            x = anchor.x - width
+        }
+
+        if handle.verticalDirection > 0 {
+
+            y = anchor.y
+
+        } else {
+
+            y = anchor.y - height
+        }
+
+        return CGRect(
+            x: x,
+            y: y,
+            width: width,
+            height: height
+        )
+        
+    }
+    
+}

@@ -119,7 +119,7 @@ private extension PhotoCropAspectRatioCalculator {
             /// 너비는 유지하고 높이는 줄인다
             return CGSize(
                 width: size.width,
-                height: size.height / aspectRatio
+                height: size.width / aspectRatio
             )
             
         }

@@ -13,6 +13,9 @@ struct PhotoCropOverlayView: View {
     
     @Binding var cropRect: PhotoCropRect
     
+    /// 현재 선택된 Crop 비율
+    var aspectRatio: PhotoCropAspectRatio = .free
+    
     /// Gesture 시작 시점의 Crop 영역
     @GestureState private var gestureStartRect: PhotoCropRect? = nil
     
@@ -222,6 +225,7 @@ private extension PhotoCropOverlayView {
                 handle: handle,
                 translation: value.translation,
                 in: size,
+                aspectRatio: aspectRatio,
                 minimumSize: minimumCropSize
             )
             
@@ -241,6 +245,10 @@ private struct PhotoCropOverlayPreview: View {
         width: 0.8,
         height: 0.8
     )
+    
+    @State private var selectedAspectRatio: PhotoCropAspectRatio = .free
+    
+    @State private var previewImageSize: CGSize = .zero
 
     var body: some View {
 
@@ -254,6 +262,8 @@ private struct PhotoCropOverlayPreview: View {
 
             previewImage
 
+            aspectRatioSelector
+            
             cropInfoView
 
             Button {
@@ -283,13 +293,13 @@ private struct PhotoCropOverlayPreview: View {
 }
 
 private extension PhotoCropOverlayPreview {
-
+    
     var previewImage: some View {
-
+        
         GeometryReader { geometry in
-
+            
             ZStack {
-
+                
                 LinearGradient(
                     colors: [
                         .blue,
@@ -299,7 +309,7 @@ private extension PhotoCropOverlayPreview {
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
-
+                
                 Image(systemName: "mountain.2.fill")
                     .resizable()
                     .scaledToFit()
@@ -307,11 +317,29 @@ private extension PhotoCropOverlayPreview {
                         Color.white.opacity(0.7)
                     )
                     .padding(AppSpacing.xxl)
-
+                
                 PhotoCropOverlayView(
-                    cropRect: $cropRect
+                    cropRect: $cropRect,
+                    aspectRatio: selectedAspectRatio
                 )
+                
             }
+            .onAppear {
+                previewImageSize = geometry.size
+            }
+            .onChange(of: geometry.size) { _, newSize in
+                
+                previewImageSize = newSize
+                
+                cropRect =
+                PhotoCropAspectRatioCalculator.apply(
+                    selectedAspectRatio,
+                    to: cropRect,
+                    in: newSize
+                )
+                
+            }
+            
         }
         .aspectRatio(
             3.0 / 4.0,
@@ -353,6 +381,28 @@ private extension PhotoCropOverlayPreview {
                     value: cropRect.height
                 )
             }
+            
+            Divider()
+            
+            HStack {
+                
+                Text("Actual Ratio")
+                    .font(AppTypography.caption)
+                    .foregroundStyle(
+                        AppColors.secondaryText
+                    )
+                
+                Spacer()
+                
+                Text(displayAspectRatio)
+                    .font(AppTypography.headline)
+                    .foregroundStyle(
+                        AppColors.accent
+                    )
+                    .monospacedDigit()
+                
+            }
+            
         }
         .padding(AppSpacing.md)
         .background(AppColors.surface)
@@ -390,6 +440,121 @@ private extension PhotoCropOverlayPreview {
             .monospacedDigit()
         }
         .frame(maxWidth: .infinity)
+        
+    }
+    
+}
+
+// MARK: - Aspect Ratio Preview
+
+private extension PhotoCropOverlayPreview {
+
+    var aspectRatioSelector: some View {
+
+        ScrollView(
+            .horizontal,
+            showsIndicators: false
+        ) {
+
+            HStack(spacing: AppSpacing.xs) {
+
+                ForEach(
+                    PhotoCropAspectRatio.allCases
+                ) { aspectRatio in
+
+                    Button {
+                        selectAspectRatio(aspectRatio)
+                    } label: {
+
+                        Text(aspectRatio.title)
+                            .font(AppTypography.caption)
+                            .foregroundStyle(
+                                selectedAspectRatio == aspectRatio
+                                    ? AppColors.accent
+                                    : AppColors.secondaryText
+                            )
+                            .padding(
+                                .horizontal,
+                                AppSpacing.md
+                            )
+                            .padding(
+                                .vertical,
+                                AppSpacing.sm
+                            )
+                            .background(
+                                selectedAspectRatio == aspectRatio
+                                    ? AppColors.accent.opacity(0.15)
+                                    : AppColors.card
+                            )
+                            .clipShape(
+                                RoundedRectangle(
+                                    cornerRadius: AppRadius.sm
+                                )
+                            )
+                        
+                    }
+                    .buttonStyle(.plain)
+                    
+                }
+                
+            }
+            
+        }
+        
+    }
+    
+    func selectAspectRatio(
+        _ aspectRatio: PhotoCropAspectRatio
+    ) {
+
+        guard previewImageSize.width > 0,
+              previewImageSize.height > 0,
+              selectedAspectRatio != aspectRatio
+        else {
+            return
+        }
+
+        cropRect = PhotoCropAspectRatioCalculator.apply(
+            aspectRatio,
+            to: cropRect,
+            in: previewImageSize
+        )
+
+        selectedAspectRatio = aspectRatio
+        
+    }
+
+    func resetCrop() {
+
+        selectedAspectRatio = .free
+
+        cropRect = PhotoCropRect(
+            x: 0.1,
+            y: 0.1,
+            width: 0.8,
+            height: 0.8
+        )
+        
+    }
+    
+    var displayAspectRatio: String {
+
+        let rect = PhotoCropInteraction.screenRect(
+            from: cropRect,
+            in: previewImageSize
+        )
+
+        guard rect.width.isFinite,
+              rect.height.isFinite,
+              rect.width > 0,
+              rect.height > 0 else {
+            return "-"
+        }
+
+        return String(
+            format: "%.4f",
+            rect.width / rect.height
+        )
         
     }
     
