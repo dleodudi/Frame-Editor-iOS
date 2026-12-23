@@ -239,20 +239,30 @@ private extension PhotoCropOverlayView {
 
 private struct PhotoCropOverlayPreview: View {
 
-    @State private var cropRect = PhotoCropRect(
-        x: 0.1,
-        y: 0.1,
-        width: 0.8,
-        height: 0.8
-    )
-    
-    @State private var selectedAspectRatio: PhotoCropAspectRatio = .free
-    
+    /// 현재 사용자가 조절하고 있는 Crop 영역
+    @State private var cropRect: PhotoCropRect = .identity
+
+    /// 실제 적용된 Crop 영역을 모의 관리한다.
+    @State private var appliedCropRect:
+        PhotoCropRect = .identity
+
+    /// 현재 선택한 비율
+    @State private var selectedAspectRatio:
+        PhotoCropAspectRatio = .free
+
+    /// 적용된 비율
+    @State private var appliedAspectRatio:
+        PhotoCropAspectRatio = .free
+
+    /// 실제 Preview 이미지 크기
     @State private var previewImageSize: CGSize = .zero
+
+    /// 마지막으로 실행한 동작
+    @State private var lastAction: String = "-"
 
     var body: some View {
 
-        VStack(spacing: AppSpacing.lg) {
+        VStack(spacing: AppSpacing.md) {
 
             Text("Crop Preview")
                 .font(AppTypography.title)
@@ -262,32 +272,21 @@ private struct PhotoCropOverlayPreview: View {
 
             previewImage
 
-            aspectRatioSelector
-            
+            cropPanelView
+
             cropInfoView
 
-            Button {
-
-                cropRect = PhotoCropRect(
-                    x: 0.1,
-                    y: 0.1,
-                    width: 0.8,
-                    height: 0.8
+            Text("Last Action: \(lastAction)")
+                .font(AppTypography.caption)
+                .foregroundStyle(
+                    AppColors.secondaryText
                 )
-
-            } label: {
-
-                Text("Reset Crop")
-                    .font(AppTypography.headline)
-                    .foregroundStyle(
-                        AppColors.accent
-                    )
-            }
-            .buttonStyle(.plain)
+            
         }
-        .padding(AppSpacing.xl)
+        .padding(AppSpacing.md)
         .frame(maxWidth: .infinity)
         .background(AppColors.background)
+        
     }
     
 }
@@ -349,6 +348,8 @@ private extension PhotoCropOverlayPreview {
     }
     
 }
+
+// MARK: Crop Info Preview
 
 private extension PhotoCropOverlayPreview {
 
@@ -443,100 +444,6 @@ private extension PhotoCropOverlayPreview {
         
     }
     
-}
-
-// MARK: - Aspect Ratio Preview
-
-private extension PhotoCropOverlayPreview {
-
-    var aspectRatioSelector: some View {
-
-        ScrollView(
-            .horizontal,
-            showsIndicators: false
-        ) {
-
-            HStack(spacing: AppSpacing.xs) {
-
-                ForEach(
-                    PhotoCropAspectRatio.allCases
-                ) { aspectRatio in
-
-                    Button {
-                        selectAspectRatio(aspectRatio)
-                    } label: {
-
-                        Text(aspectRatio.title)
-                            .font(AppTypography.caption)
-                            .foregroundStyle(
-                                selectedAspectRatio == aspectRatio
-                                    ? AppColors.accent
-                                    : AppColors.secondaryText
-                            )
-                            .padding(
-                                .horizontal,
-                                AppSpacing.md
-                            )
-                            .padding(
-                                .vertical,
-                                AppSpacing.sm
-                            )
-                            .background(
-                                selectedAspectRatio == aspectRatio
-                                    ? AppColors.accent.opacity(0.15)
-                                    : AppColors.card
-                            )
-                            .clipShape(
-                                RoundedRectangle(
-                                    cornerRadius: AppRadius.sm
-                                )
-                            )
-                        
-                    }
-                    .buttonStyle(.plain)
-                    
-                }
-                
-            }
-            
-        }
-        
-    }
-    
-    func selectAspectRatio(
-        _ aspectRatio: PhotoCropAspectRatio
-    ) {
-
-        guard previewImageSize.width > 0,
-              previewImageSize.height > 0,
-              selectedAspectRatio != aspectRatio
-        else {
-            return
-        }
-
-        cropRect = PhotoCropAspectRatioCalculator.apply(
-            aspectRatio,
-            to: cropRect,
-            in: previewImageSize
-        )
-
-        selectedAspectRatio = aspectRatio
-        
-    }
-
-    func resetCrop() {
-
-        selectedAspectRatio = .free
-
-        cropRect = PhotoCropRect(
-            x: 0.1,
-            y: 0.1,
-            width: 0.8,
-            height: 0.8
-        )
-        
-    }
-    
     var displayAspectRatio: String {
 
         let rect = PhotoCropInteraction.screenRect(
@@ -556,6 +463,100 @@ private extension PhotoCropOverlayPreview {
             rect.width / rect.height
         )
         
+    }
+    
+}
+
+// MARK: - Crop Actions Preview
+
+private extension PhotoCropOverlayPreview {
+    
+    func selectAspectRatio(
+        _ aspectRatio: PhotoCropAspectRatio
+    ) {
+
+        guard previewImageSize.width > 0,
+              previewImageSize.height > 0,
+              previewImageSize.width.isFinite,
+              previewImageSize.height.isFinite,
+              selectedAspectRatio != aspectRatio
+        else {
+            return
+        }
+
+        cropRect = PhotoCropAspectRatioCalculator.apply(
+            aspectRatio,
+            to: cropRect,
+            in: previewImageSize
+        )
+
+        selectedAspectRatio = aspectRatio
+        
+        lastAction = "Selected \(aspectRatio.title)"
+        
+    }
+
+    func resetCrop() {
+
+        cropRect = .identity
+        
+        selectedAspectRatio = .free
+
+        lastAction = "Reset"
+        
+    }
+    
+    func cancelCrop() {
+
+        cropRect = appliedCropRect
+
+        selectedAspectRatio = appliedAspectRatio
+
+        lastAction = "Cancel"
+        
+    }
+    
+    func applyCrop() {
+
+        guard canApplyCrop else {
+            return
+        }
+
+        appliedCropRect = cropRect
+
+        appliedAspectRatio = selectedAspectRatio
+
+        lastAction = "Apply"
+        
+    }
+    
+}
+
+// MARK: - Crop Panel Preview
+
+private extension PhotoCropOverlayPreview {
+
+    var cropPanelView: some View {
+
+        PhotoCropPanelView(
+            selectedAspectRatio: selectedAspectRatio,
+            imageSize: previewImageSize,
+            canReset: canResetCrop,
+            canApply: canApplyCrop,
+            onAspectRatioSelected: selectAspectRatio,
+            onReset: resetCrop,
+            onCancel: cancelCrop,
+            onApply: applyCrop
+        )
+        
+    }
+
+    var canResetCrop: Bool {
+        !cropRect.isIdentity || selectedAspectRatio != .free
+    }
+
+    var canApplyCrop: Bool {
+        cropRect != appliedCropRect || selectedAspectRatio != appliedAspectRatio
     }
     
 }
