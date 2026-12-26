@@ -95,21 +95,7 @@ final class PhotoEditorViewModel {
     @ObservationIgnored
     private var isEditorActive = true
     
-    //    init(
-    //        imageLoader: any PhotoImageLoading = PhotoImageLoader()
-    //    ) {
-    //        self.imageLoader = imageLoader
-    //    }
-    
-    //    init(
-    //        imageLoader: (any PhotoImageLoading)? = nil,
-    //        editingEngine: (any PhotoEditing)? = nil,
-    //        renderingDebounce: Duration = .milliseconds(80)
-    //    ) {
-    //        self.imageLoader = imageLoader ?? PhotoImageLoader()
-    //        self.editingEngine = editingEngine ?? PhotoEditingEngine()
-    //        self.renderingDebounce = renderingDebounce
-    //    }
+    private(set) var cropSession: PhotoCropSession?
     
     init(
         imageLoader: (any PhotoImageLoading)? = nil,
@@ -229,6 +215,31 @@ final class PhotoEditorViewModel {
             filterThumbnails[filter] != nil
         }
         
+    }
+    
+    /// 현재 Crop 편집 중인지 확인한다.
+    var isCropping: Bool {
+        cropSession != nil
+    }
+    
+    /// 현재 편집 중인 Crop 영역
+    var draftCropRect: PhotoCropRect {
+        cropSession?.draftCropRect ?? editState.transform.cropRect
+    }
+    
+    /// 현재 선택한 Crop 비율
+    var selectedCropAspectRatio: PhotoCropAspectRatio {
+        cropSession?.selectedAspectRatio ?? .free
+    }
+    
+    /// Crop 영역을 초기화할 수 있는지 확인한다.
+    var canResetCrop: Bool {
+        cropSession?.canReset ?? false
+    }
+    
+    /// 현재 Crop 편집을 적용할 수 있는지 확인한다.
+    var canApplyCrop: Bool {
+        cropSession?.canApply ?? false
     }
     
     // MARK: - Editor Actions
@@ -956,6 +967,144 @@ final class PhotoEditorViewModel {
         
         updateTransform {
             $0.resetRotationAndFlip()
+        }
+        
+    }
+    
+    // MARK: - Crop Session Management
+    
+    /// Crop 편집 세선을 시작한다
+    func beginCropEditing() {
+        
+        guard hasImage,
+              !isLoading,
+              /// 중복 실행 방지
+              /// 이미 Crop 편집 중인데 beginCropEditing()이 다시 호출되면 현재 Draft 상태가 초기화될 수 있다
+              /// 이를 방지하기 위해 기존 세션이 없는 경우에만 새로운 세션을 생성한다
+              cropSession == nil
+        else {
+            return
+        }
+        
+        /// 기존 Crop 영역을 전달하는 이유
+        /// - 처음 Crop 편집을 시작할 때 .identity가 전달된다
+        /// - 하지만 이미 Crop이 적용된 사진을 다시 편집하는 경우에는 이전 Crop 영역이 전달되어야 한다
+        /// - 이렇게 하면 기존 Crop을 다시 수정하거나 확장할 수 있다
+        /// - 단 실제 Canvas에서는 Crop이 적용되기 전의 이미지가 표시되어야 정상적으로 동작한다
+        cropSession = PhotoCropSession(
+            cropRect: editState.transform.cropRect
+        )
+        
+    }
+    
+    /// Crop Overlay에서 변경된 영역을 반영한다
+    func updateDraftCropRect(
+        _ cropRect: PhotoCropRect
+    ) {
+        
+        /// 왜 지역 변수로 복사하나?
+        /// - PhotoCropSession은 Struct 이므로 Value Type이다
+        /// - 현재 Session을 지역 변수로 가져오고 해당 값을 변경한 뒤 다시 저장하는 방식이다
+        /// - 이렇게 하면 상태 변경 전후를 비교하기 쉽고, 실제 변경이 발생했을 떄만 Observable 프로퍼티에 값을 할당할 수 있다
+        guard var session = cropSession else {
+            return
+        }
+        
+        session.updateCropRect(cropRect)
+        
+        guard session != cropSession else {
+            return
+        }
+        
+        cropSession = session
+        
+    }
+    
+    /// 현재 Crop 편집 세션의 비율을 변경한다
+    /// ViewModel에서는 직접 비율 계산을 수행하지 않는다
+    /// Session에 사용자 입력을 전달하고 변경된 상태를 저장하는 역할만 수행한다
+    func selectCropAspectRatio(
+        _ aspectRatio: PhotoCropAspectRatio,
+        in imageSize: CGSize
+    ) {
+        
+        guard var session = cropSession else {
+            return
+        }
+        
+        session.selectAspectRatio(
+            aspectRatio,
+            in: imageSize
+        )
+        
+        guard session != cropSession else {
+            return
+        }
+        
+        cropSession = session
+        
+    }
+    
+    /// 현재 Draft Crop 상태를 초기화한다
+    /// 여기서는 requestRendering()을 호출하면 안된다
+    /// Reset은 아직 실제 이미지에 적용된 편집 상태를 변경하는 동작이 아니기 떄문이다
+    /// 기존 editState.transform.cropRect도 변경하지 않아야 한다
+    func resetCrop() {
+        
+        guard var session = cropSession else {
+            return
+        }
+        
+        session.reset()
+        
+        guard session != cropSession else {
+            return
+        }
+        
+        cropSession = session
+        
+    }
+    
+    /// 현재 Crop 편집을 취소한다
+    func cancelCrop() {
+        
+        guard cropSession != nil else {
+            return
+        }
+        
+        cropSession = nil
+        
+    }
+    
+    /// 현재 Draft Crop 영역을 실제 편집 상태에 반영한다
+    func applyCrop() {
+
+        guard let session = cropSession,
+              hasImage,
+              !isLoading else {
+            return
+        }
+
+        // 실제 변경 사항이 없는 경우
+        // 렌더링 없이 편집 세션만 종료한다
+        guard session.hasChanges else {
+            
+            cropSession = nil
+
+            return
+            
+        }
+
+        let cropRect = session.draftCropRect
+
+        // Crop 편집 세션 종료
+        cropSession = nil
+
+        // 실제 편집 상태 변경
+        updateTransform { state in
+            
+            state.setCropRect(cropRect)
+            
         }
         
     }
