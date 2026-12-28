@@ -97,6 +97,26 @@ final class PhotoEditorViewModel {
     
     private(set) var cropSession: PhotoCropSession?
     
+    /// Crop을 제외한 편집 결과 이미지
+    private(set) var uncroppedPreviewImage: UIImage?
+    
+    /// Crop Preview 렌더링 진행 여부
+    private(set) var isPreparingCropPreview = false
+    
+    /// Crop Preview 렌더링 오류
+    private(set) var cropPreviewErrorMessage: String?
+    
+    /// 마지막으로 생성한 Crop Preview의 편집 상태
+    private(set) var lastCropPreviewState: PhotoEditState?
+    
+    /// Crop Preview 렌더링 작업
+    @ObservationIgnored
+    private var cropPreviewTask: Task<Void, Never>?
+    
+    /// 최신 Crop Preview 요청 식별자
+    @ObservationIgnored
+    private var activeCropPreviewID: UUID?
+    
     init(
         imageLoader: (any PhotoImageLoading)? = nil,
         editingEngine: (any PhotoEditing)? = nil,
@@ -167,7 +187,7 @@ final class PhotoEditorViewModel {
     
     /// Reset 버튼 활성화 여부 등을 결정할 떄 사용 가능
     var hasAdjustments: Bool {
-//        !adjustment.isIdentity
+        //        !adjustment.isIdentity
         !editState.adjustment.isIdentity
         
     }
@@ -197,21 +217,21 @@ final class PhotoEditorViewModel {
     }
     
     var currentRenderingTask: Task<Void, Never>? {
-
+        
         renderingTask
         
     }
     
     var currentThumbnailTask: Task<Void, Never>? {
-
+        
         thumbnailTask
         
     }
     
     var hasCompleteThumbnailCache: Bool {
-
+        
         PhotoFilter.allCases.allSatisfy { filter in
-
+            
             filterThumbnails[filter] != nil
         }
         
@@ -239,7 +259,50 @@ final class PhotoEditorViewModel {
     
     /// 현재 Crop 편집을 적용할 수 있는지 확인한다.
     var canApplyCrop: Bool {
-        cropSession?.canApply ?? false
+        (cropSession?.canApply ?? false)
+            && isCropPreviewUpToDate
+            && !isPreparingCropPreview
+            && !isLoading
+    }
+    
+    /// Crop만 제외한 이미지 편집 상태
+    private var uncroppedEditState: PhotoEditState {
+        
+        var state = editState
+        
+        state.setCropRect(.identity)
+        
+        return state
+        
+    }
+    
+    /// Crop Preview가 현재 편집 상태와 일치하는지 확인한다
+    var isCropPreviewUpToDate: Bool {
+        
+        guard isCropping,
+              uncroppedPreviewImage != nil
+                else {
+            return false
+        }
+        
+        return lastCropPreviewState == uncroppedEditState
+        
+    }
+    
+    /// Crop 비율 계산에 사용할 이미지 크기
+    var cropPreviewImageSize: CGSize? {
+        
+        guard isCropPreviewUpToDate else {
+            return nil
+        }
+        
+        return uncroppedPreviewImage?.size
+        
+    }
+    
+    /// 테스트용 Task 접근 프로퍼티
+    var currentCropPreviewTask: Task<Void, Never>? {
+        cropPreviewTask
     }
     
     // MARK: - Editor Actions
@@ -261,7 +324,7 @@ final class PhotoEditorViewModel {
         for type: PhotoAdjustmentType
     ) {
         
-        guard hasImage, !isLoading else {
+        guard hasImage, !isLoading, !isCropping else {
             return
         }
         
@@ -295,7 +358,7 @@ final class PhotoEditorViewModel {
     
     func resetAllAdjustments() {
         
-        guard hasImage, !isLoading else {
+        guard hasImage, !isLoading, !isCropping else {
             return
         }
         
@@ -329,6 +392,8 @@ final class PhotoEditorViewModel {
         /// 기존 캐시 삭제하지 않는것이 중요
         /// 사진 교체 실패했을 경우 기존 캐시 사용해야 하기 때문
         cancelThumbnailGeneration()
+        
+        cancelCropPreviewPreparation()
         
         renderingErrorMessage = nil
         
@@ -389,6 +454,11 @@ final class PhotoEditorViewModel {
             
             /// 새로운 사진이 성공적으로 교체됐을 때 캐시 초기화
             invalidateThumbnailCache()
+            
+            /// 이전 사진의 Crop 편집 상태 제거
+            cropSession = nil
+            
+            invalidateCropPreview()
             
             photoID = UUID()
             
@@ -646,7 +716,7 @@ final class PhotoEditorViewModel {
     ) {
         
         /// 사진이 없는 상태나 사진을 로딩하는 중에 필터를 적용하지 못하도록 방지
-        guard hasImage, !isLoading else {
+        guard hasImage, !isLoading, !isCropping else {
             
             return
         }
@@ -674,7 +744,7 @@ final class PhotoEditorViewModel {
     
     func resetAllEdits() {
         
-        guard hasImage, !isLoading else {
+        guard hasImage, !isLoading, !isCropping else {
             
             return
         }
@@ -851,6 +921,8 @@ final class PhotoEditorViewModel {
 
         cancelThumbnailGeneration()
         
+        cancelCropPreviewPreparation()
+        
     }
 
     /// 이 메서드는 무조건 모든 작업을 다시 실행시키지 않는다
@@ -866,11 +938,14 @@ final class PhotoEditorViewModel {
     /// 오류가 발생한 작업까지 자동으로 반복 실행하지 않도록 오류 상태도 확인
     private func resumePendingWork() {
 
-        guard isEditorActive, hasImage, !isLoading else {
-
+        guard isEditorActive,
+              hasImage,
+              !isLoading
+        else {
             return
         }
 
+        /// 일반 이미지 렌더링 복구
         if !isPreviewUpToDate,
            !isRendering,
            renderingErrorMessage == nil {
@@ -878,10 +953,20 @@ final class PhotoEditorViewModel {
             requestRendering()
         }
 
+        /// 필터 썸네일 작업 복구
         if selectedTool == .filters,
            thumbnailErrorMessage == nil {
 
             prepareFilterThumbnails()
+        }
+        
+        /// Crop Preview 작업 복구
+        if isCropping,
+           !isCropPreviewUpToDate,
+           !isPreparingCropPreview,
+           cropPreviewErrorMessage == nil {
+            
+            prepareCropPreview()
         }
         
     }
@@ -892,7 +977,7 @@ final class PhotoEditorViewModel {
     /// inout을 사용해 상태 변경 전후의 비교, 이미지 존재 여부 검사, 렌더링 요청 등의 공통 로직을 한곳에서 관리할 수 있다
     private func updateTransform(_ update: (inout PhotoEditState) -> Void) {
         
-        guard hasImage, !isLoading else {
+        guard hasImage, !isLoading, !isCropping else {
             return
         }
         
@@ -977,6 +1062,7 @@ final class PhotoEditorViewModel {
     func beginCropEditing() {
         
         guard hasImage,
+              isEditorActive,
               !isLoading,
               /// 중복 실행 방지
               /// 이미 Crop 편집 중인데 beginCropEditing()이 다시 호출되면 현재 Draft 상태가 초기화될 수 있다
@@ -994,6 +1080,9 @@ final class PhotoEditorViewModel {
         cropSession = PhotoCropSession(
             cropRect: editState.transform.cropRect
         )
+        
+        /// Crop을 제외한 편집 이미지 준비
+        prepareCropPreview()
         
     }
     
@@ -1074,6 +1163,8 @@ final class PhotoEditorViewModel {
         
         cropSession = nil
         
+        invalidateCropPreview()
+        
     }
     
     /// 현재 Draft Crop 영역을 실제 편집 상태에 반영한다
@@ -1081,7 +1172,9 @@ final class PhotoEditorViewModel {
 
         guard let session = cropSession,
               hasImage,
-              !isLoading else {
+              !isLoading,
+              isCropPreviewUpToDate
+        else {
             return
         }
 
@@ -1090,6 +1183,8 @@ final class PhotoEditorViewModel {
         guard session.hasChanges else {
             
             cropSession = nil
+            
+            invalidateCropPreview()
 
             return
             
@@ -1099,6 +1194,9 @@ final class PhotoEditorViewModel {
 
         // Crop 편집 세션 종료
         cropSession = nil
+        
+        /// Preview 이미지 및 작업 제거
+        invalidateCropPreview()
 
         // 실제 편집 상태 변경
         updateTransform { state in
@@ -1107,6 +1205,197 @@ final class PhotoEditorViewModel {
             
         }
         
+    }
+    
+    // MARK: - Crop Preview Rendering
+    
+    /// Crop을 제외한 편집 이미지를 준비한다
+    func prepareCropPreview() {
+        
+        /// 1. Preview 생성 가능 여부 확인
+        guard let originalImage,
+              let photoID,
+              isCropping,
+              isEditorActive,
+              !isLoading,
+              !isPreparingCropPreview
+        else {
+            return
+        }
+        
+        /// 2. 기존 Preview 재사용
+        guard !isCropPreviewUpToDate else {
+            return
+        }
+        
+        /// 3. 이전 요청 및 결과 초기화
+        invalidateCropPreview()
+        
+        /// 4. 현재 편집 상태 Snapshot 생성
+        let previewState = uncroppedEditState
+        
+        /// 5. Identity 최적화
+        if previewState.isIdentity {
+            
+            uncroppedPreviewImage = originalImage
+            
+            lastCropPreviewState = previewState
+            
+            return
+            
+        }
+        
+        /// 6. 기존 렌더링 결과 재사용
+        /// 여기서 단순히 editedImage != nil만 확인하면 안된다
+        /// 현재 표시 중인 이미지가 이전 편집 상태의 결과일 수도 있기 때문이다
+        /// lastRenderedState == previewState를 검증해야 정확한 이미지를 재사용할 수 있다
+        if let editedImage,
+           lastRenderedState == previewState {
+            
+            /// UIImage는 Class이기 때문에 일반적으로 동일한 UIImage 객체에 대한 참조를 저장하는 것이다
+            /// 새로운 비트맵 전체를 복사하는 것이 아니므로 불필요한 메모리 사용을 줄일 수 있다
+            /// 다만 실제로 별도 렌더링을 실행하는 경우에는 새로운 이미지 버퍼가 생성될 수 있다
+            ///     이미지 해상도                         RGBA 8-bit 비압축 버퍼 하나의 크기
+            ///     1920x1080                          약 7.9MiB
+            ///     4000 × 3000                      약 45.8 MiB
+            ///     6000 × 4000                      약 91.6 MiB
+            ///     8000 × 6000                      약 183.1 MiB
+            /// 실제 메모리 사용량은 이미지 디코딩, 픽셀 포맥, Core Image 내부 버퍼 등에 따라 달라질 수 있다
+            /// 따라서 Crop 편집이 종료되면 불필요한 Preview 참조를 제거하도록 구현해야 한다
+            uncroppedPreviewImage = editedImage
+            
+            lastCropPreviewState = previewState
+            
+            return
+            
+        }
+        
+        /// 7. 비동기 렌더링 요청 준비
+        let requestID = UUID()
+        
+        let engine = editingEngine
+        
+        activeCropPreviewID = requestID
+        
+        isPreparingCropPreview = true
+        
+        /// 8. Crop Preview 렌더링
+        cropPreviewTask = Task { [weak self] in
+            
+            defer {
+                
+                if let self,
+                   self.activeCropPreviewID == requestID {
+                    
+                    self.isPreparingCropPreview = false
+                    
+                    self.activeCropPreviewID = nil
+                    
+                    self.cropPreviewTask = nil
+                }
+                
+            }
+            
+            do {
+                
+                try Task.checkCancellation()
+                
+                let result = try await engine.render(
+                    image: originalImage,
+                    state: previewState
+                )
+                
+                try Task.checkCancellation()
+                
+                /// 9. 최신 요청 및 편집 상태 검증
+                guard let self,
+                      self.activeCropPreviewID == requestID,
+                      self.photoID == photoID,
+                      self.isEditorActive,
+                      self.isCropping,
+                      !self.isLoading,
+                      self.uncroppedEditState == previewState else {
+                    return
+                }
+                
+                /// 10. Preview 결과 반영
+                self.uncroppedPreviewImage = result
+                
+                self.lastCropPreviewState = previewState
+                
+            } catch is CancellationError {
+                
+                // 정상적인 작업 취소
+                
+            } catch {
+                
+                guard !Task.isCancelled,
+                      let self,
+                      self.activeCropPreviewID == requestID,
+                      self.photoID == photoID,
+                      self.isEditorActive,
+                      self.isCropping,
+                      !self.isLoading,
+                      self.uncroppedEditState == previewState else {
+                    return
+                }
+                
+                self.cropPreviewErrorMessage =
+                error.localizedDescription
+                
+                #if DEBUG
+                
+                print(
+                    "Crop preview rendering failed:",
+                    error.localizedDescription
+                )
+                
+                #endif
+                
+            }
+            
+        }
+            
+    }
+    
+    /// Crop Preview 작업을 취소한다
+    /// 기존에 생성된 Preview는 유지한다
+    func cancelCropPreviewPreparation() {
+        
+        activeCropPreviewID = nil
+        
+        cropPreviewTask?.cancel()
+        
+        cropPreviewTask = nil
+        
+        isPreparingCropPreview = false
+        
+    }
+    
+    /// Crop Preview 작업과 생성된 결과를 모두 제거한다
+    private func invalidateCropPreview() {
+        
+        cancelCropPreviewPreparation()
+        
+        uncroppedPreviewImage = nil
+        
+        lastCropPreviewState = nil
+        
+        cropPreviewErrorMessage = nil
+        
+    }
+    
+    func retryCropPreviewPreparation() {
+        prepareCropPreview()
+    }
+
+    func clearCropPreviewError() {
+        cropPreviewErrorMessage = nil
+    }
+    
+    /// 테스트용 대기 메서드
+    func waitForCropPreviewPreparation() async {
+        await cropPreviewTask?.value
     }
     
 }
