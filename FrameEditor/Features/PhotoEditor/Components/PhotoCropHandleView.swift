@@ -10,6 +10,16 @@ import SwiftUI
 /// Crop 영역의 모서리에 표시되는 L자 형태의 크기 조절 핸들
 struct PhotoCropHandleView: View {
     
+    // MARK: - Constants
+    
+    static let touchAreaSize: CGFloat = 44
+    
+    static var requiredInset: CGFloat {
+        touchAreaSize / 2
+    }
+    
+    // MARK: - Properties
+    
     let handle: PhotoCropHandle
     
     /// 실제 표시되는 Handle의 크기는 20pt지만 터치 영역은 44pt로 설정했다
@@ -17,8 +27,6 @@ struct PhotoCropHandleView: View {
     private let handleLength: CGFloat = 20
     
     private let lineWidth: CGFloat = 3
-    
-    private let touchSize: CGFloat = 44
     
     // MARK: - Body
     
@@ -30,7 +38,7 @@ struct PhotoCropHandleView: View {
             
             Path { path in
                 
-                let center = touchSize / 2
+                let center = Self.touchAreaSize / 2
                 
                 let horizontalDirection: CGFloat
                 
@@ -89,8 +97,8 @@ struct PhotoCropHandleView: View {
             
         }
         .frame(
-            width: touchSize,
-            height: touchSize
+            width: Self.touchAreaSize,
+            height: Self.touchAreaSize
         )
         .contentShape(Rectangle())
         

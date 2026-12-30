@@ -259,10 +259,8 @@ final class PhotoEditorViewModel {
     
     /// 현재 Crop 편집을 적용할 수 있는지 확인한다.
     var canApplyCrop: Bool {
-        (cropSession?.canApply ?? false)
-            && isCropPreviewUpToDate
-            && !isPreparingCropPreview
-            && !isLoading
+        canInteractWithCrop
+        && (cropSession?.canApply ?? false)
     }
     
     /// Crop만 제외한 이미지 편집 상태
@@ -303,6 +301,17 @@ final class PhotoEditorViewModel {
     /// 테스트용 Task 접근 프로퍼티
     var currentCropPreviewTask: Task<Void, Never>? {
         cropPreviewTask
+    }
+    
+    /// Crop 영역을 조작할 수 있는 상태인지 확인한다
+    var canInteractWithCrop: Bool {
+        
+        isCropping
+        && isCropPreviewUpToDate
+        && !isPreparingCropPreview
+        && !isLoading
+        && cropPreviewErrorMessage == nil
+        
     }
     
     // MARK: - Editor Actions
@@ -1095,7 +1104,9 @@ final class PhotoEditorViewModel {
         /// - PhotoCropSession은 Struct 이므로 Value Type이다
         /// - 현재 Session을 지역 변수로 가져오고 해당 값을 변경한 뒤 다시 저장하는 방식이다
         /// - 이렇게 하면 상태 변경 전후를 비교하기 쉽고, 실제 변경이 발생했을 떄만 Observable 프로퍼티에 값을 할당할 수 있다
-        guard var session = cropSession else {
+        guard canInteractWithCrop,
+              var session = cropSession
+        else {
             return
         }
         
@@ -1117,7 +1128,9 @@ final class PhotoEditorViewModel {
         in imageSize: CGSize
     ) {
         
-        guard var session = cropSession else {
+        guard canInteractWithCrop,
+              var session = cropSession
+        else {
             return
         }
         
@@ -1170,10 +1183,9 @@ final class PhotoEditorViewModel {
     /// 현재 Draft Crop 영역을 실제 편집 상태에 반영한다
     func applyCrop() {
 
-        guard let session = cropSession,
-              hasImage,
-              !isLoading,
-              isCropPreviewUpToDate
+        guard canInteractWithCrop,
+              let session = cropSession,
+              hasImage
         else {
             return
         }

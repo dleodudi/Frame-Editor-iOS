@@ -15,6 +15,15 @@ struct PhotoCropCanvasView: View {
     /// Crop을 제외한 편집 이미지
     let image: UIImage?
     
+    /// 현재 Crop 편집 영역
+    @Binding var cropRect: PhotoCropRect
+    
+    /// 현재 선택된 Crop 비율
+    /// - Crop Canvas 내부에서 직접 변경하지 않는다
+    /// - 이후 PhotoCropPanelView에서 비율을 선택하면 ViewModel이 해당 상태를 변경하고
+    ///   변경된 값이 Canvas로 다시 전달되는 구조기 때문에 Binding이 필요하지 않음
+    let aspectRatio: PhotoCropAspectRatio
+    
     /// Crop Preview 준비 상태
     let isPreparing: Bool
     
@@ -119,7 +128,8 @@ private extension PhotoCropCanvasView {
         GeometryReader { geometry in
 
             /// 1. Crop Handle 표시 공간 확보
-            let handleInset: CGFloat = 22
+            // let handleInset: CGFloat = 22
+            let handleInset = PhotoCropHandleView.requiredInset
 
             /// 2. 실제 이미지 배치에 사용할 영역
             let availableSize = CGSize(
@@ -152,8 +162,16 @@ private extension PhotoCropCanvasView {
                             height: imageRect.height
                         )
                         .accessibilityLabel("Crop Preview Image")
+                        .allowsHitTesting(false)
 
-                    // TODO: PhotoCropOverlayView 연결
+                    PhotoCropOverlayView(
+                        cropRect: $cropRect,
+                        aspectRatio: aspectRatio
+                    )
+                    .frame(
+                        width: imageRect.width,
+                        height: imageRect.height
+                    )
                     
                 }
                 .frame(
@@ -452,6 +470,8 @@ private enum PhotoCropCanvasPreviewImage {
                 height: 300
             )
         ),
+        cropRect: .constant(.identity),
+        aspectRatio: .free,
         isPreparing: false,
         errorMessage: nil,
         onRetry: {}
@@ -476,6 +496,8 @@ private enum PhotoCropCanvasPreviewImage {
                 height: 400
             )
         ),
+        cropRect: .constant(.identity),
+        aspectRatio: .free,
         isPreparing: false,
         errorMessage: nil,
         onRetry: {}
@@ -500,6 +522,8 @@ private enum PhotoCropCanvasPreviewImage {
                 height: 400
             )
         ),
+        cropRect: .constant(.identity),
+        aspectRatio: .free,
         isPreparing: false,
         errorMessage: nil,
         onRetry: {}
@@ -517,6 +541,8 @@ private enum PhotoCropCanvasPreviewImage {
 
     PhotoCropCanvasView(
         image: nil,
+        cropRect: .constant(.identity),
+        aspectRatio: .free,
         isPreparing: true,
         errorMessage: nil,
         onRetry: {}
@@ -532,6 +558,8 @@ private enum PhotoCropCanvasPreviewImage {
 
     PhotoCropCanvasView(
         image: nil,
+        cropRect: .constant(.identity),
+        aspectRatio: .free,
         isPreparing: false,
         errorMessage: "Failed to render crop preview.",
         onRetry: {
@@ -549,6 +577,8 @@ private enum PhotoCropCanvasPreviewImage {
 
     PhotoCropCanvasView(
         image: nil,
+        cropRect: .constant(.identity),
+        aspectRatio: .free,
         isPreparing: false,
         errorMessage: nil,
         onRetry: {}
@@ -559,3 +589,217 @@ private enum PhotoCropCanvasPreviewImage {
     .preferredColorScheme(.dark)
     
 }
+
+#if DEBUG
+
+private struct InteractiveCropCanvasPreview: View {
+
+    // MARK: - Properties
+
+    let image: UIImage
+
+    @State private var session = PhotoCropSession()
+
+    @State private var appliedCropRect: PhotoCropRect = .identity
+
+    @State private var lastAction = "None"
+
+    // MARK: - Body
+
+    var body: some View {
+
+        VStack(spacing: AppSpacing.sm) {
+
+            PhotoCropCanvasView(
+                image: image,
+                cropRect: cropRectBinding,
+                aspectRatio: session.selectedAspectRatio,
+                isPreparing: false,
+                errorMessage: nil,
+                onRetry: {}
+            )
+            .layoutPriority(1)
+
+            debugInfoView
+
+            PhotoCropPanelView(
+                selectedAspectRatio: session.selectedAspectRatio,
+                imageSize: image.size,
+                canReset: session.canReset,
+                canApply: session.canApply,
+
+                onAspectRatioSelected: { aspectRatio in
+
+                    session.selectAspectRatio(
+                        aspectRatio,
+                        in: image.size
+                    )
+
+                    lastAction = "Aspect Ratio"
+                },
+
+                onReset: {
+
+                    session.reset()
+
+                    lastAction = "Reset"
+                },
+
+                onCancel: {
+
+                    session = PhotoCropSession(
+                        cropRect: appliedCropRect
+                    )
+
+                    lastAction = "Cancel"
+                },
+
+                onApply: {
+
+                    appliedCropRect = session.draftCropRect
+
+                    session = PhotoCropSession(
+                        cropRect: appliedCropRect
+                    )
+
+                    lastAction = "Apply"
+                    
+                }
+                
+            )
+            
+        }
+        .padding(AppSpacing.md)
+        .background(AppColors.background)
+        .preferredColorScheme(.dark)
+        
+    }
+    
+}
+
+private extension InteractiveCropCanvasPreview {
+
+    var cropRectBinding: Binding<PhotoCropRect> {
+
+        Binding(
+            get: {
+                session.draftCropRect
+            },
+            set: { newValue in
+                session.updateCropRect(newValue)
+            }
+        )
+        
+    }
+    
+    var debugInfoView: some View {
+
+        let rect = session.draftCropRect
+
+        return VStack(
+            alignment: .leading,
+            spacing: AppSpacing.xxs
+        ) {
+
+            HStack {
+
+                Text(
+                    String(
+                        format: "X: %.3f  Y: %.3f",
+                        rect.x,
+                        rect.y
+                    )
+                )
+
+                Spacer()
+
+                Text(
+                    String(
+                        format: "W: %.3f  H: %.3f",
+                        rect.width,
+                        rect.height
+                    )
+                )
+                
+            }
+
+            HStack {
+
+                Text(
+                    "Aspect Ratio: \(session.selectedAspectRatio.title)"
+                )
+
+                Spacer()
+
+                Text(
+                    "Changed: \(session.hasChanges ? "Yes" : "No")"
+                )
+                
+            }
+
+            Text("Last Action: \(lastAction)")
+            
+        }
+        .font(AppTypography.small)
+        .foregroundStyle(AppColors.secondaryText)
+        .monospacedDigit()
+        .padding(AppSpacing.sm)
+        .frame(
+            maxWidth: .infinity,
+            alignment: .leading
+        )
+        .background(AppColors.card)
+        .clipShape(
+            RoundedRectangle(
+                cornerRadius: AppRadius.md
+            )
+        )
+        
+    }
+    
+}
+
+#endif
+
+#if DEBUG
+
+#Preview("Interactive - Landscape") {
+
+    InteractiveCropCanvasPreview(
+        image: PhotoCropCanvasPreviewImage.make(
+            size: CGSize(
+                width: 400,
+                height: 300
+            )
+        )
+    )
+    
+}
+
+#Preview("Interactive - Portrait") {
+
+    InteractiveCropCanvasPreview(
+        image: PhotoCropCanvasPreviewImage.make(
+            size: CGSize(
+                width: 300,
+                height: 400
+            )
+        )
+    )
+    
+}
+
+#Preview("Interactive - Square") {
+
+    InteractiveCropCanvasPreview(
+        image: PhotoCropCanvasPreviewImage.make(
+            size: CGSize(
+                width: 400,
+                height: 400
+            )
+        )
+    )
+    
+}
+
+#endif

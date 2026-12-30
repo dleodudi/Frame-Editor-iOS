@@ -252,6 +252,30 @@ private extension PhotoEditorView {
         
     }
     
+    var cropCanvasView: some View {
+        
+        PhotoCropCanvasView(
+            
+            image: viewModel.isCropPreviewUpToDate
+                ? viewModel.uncroppedPreviewImage
+                :nil,
+            
+            cropRect: cropRectBinding,
+            
+            aspectRatio: viewModel.selectedCropAspectRatio,
+            
+            isPreparing: viewModel.isPreparingCropPreview,
+            
+            errorMessage: viewModel.cropPreviewErrorMessage,
+            
+            onRetry: {
+                viewModel.retryCropPreviewPreparation()
+            }
+            
+        )
+        
+    }
+    
     var historyControlsView: some View {
         PhotoHistoryControlsView(
             canUndo: false,
@@ -517,6 +541,19 @@ private extension PhotoEditorView {
                     
                 }
                 
+            }
+        )
+        
+    }
+    
+    var cropRectBinding: Binding<PhotoCropRect> {
+        
+        Binding(
+            get: {
+                viewModel.draftCropRect
+            },
+            set: { newValue in
+                viewModel.updateDraftCropRect(newValue)
             }
         )
         
