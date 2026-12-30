@@ -295,7 +295,9 @@ struct PhotoEditorViewModelTests {
     
     @Test(
         "Editor tool selection",
-        arguments: PhotoEditorTool.allCases
+        arguments: PhotoEditorTool.allCases.filter {
+            $0 != .crop
+        }
     )
     func selectTool(tool: PhotoEditorTool) {
 
@@ -310,6 +312,59 @@ struct PhotoEditorViewModelTests {
         viewModel.selectTool(tool)
 
         #expect(viewModel.selectedTool == tool)
+
+        #expect(!viewModel.isCropping)
+    }
+    
+    @Test("Crop tool cannot be selected without an image")
+    func selectCropToolWithoutImage() {
+
+        let loader = MockPhotoImageLoader(
+            results: []
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        viewModel.selectTool(.crop)
+
+        #expect(!viewModel.hasImage)
+
+        #expect(viewModel.selectedTool == .adjust)
+
+        #expect(!viewModel.isCropping)
+
+        #expect(viewModel.cropSession == nil)
+    }
+    
+    @Test(
+        "Failed crop entry preserves previously selected tool",
+        arguments: PhotoEditorTool.allCases.filter {
+            $0 != .crop
+        }
+    )
+    func failedCropEntryPreservesSelectedTool(
+        tool: PhotoEditorTool
+    ) {
+
+        let loader = MockPhotoImageLoader(
+            results: []
+        )
+
+        let viewModel = PhotoEditorViewModel(
+            imageLoader: loader
+        )
+
+        viewModel.selectTool(tool)
+
+        viewModel.selectTool(.crop)
+
+        #expect(viewModel.selectedTool == tool)
+
+        #expect(!viewModel.isCropping)
+
+        #expect(viewModel.cropSession == nil)
     }
     
     @Test("New photo resets adjustment")

@@ -117,6 +117,10 @@ final class PhotoEditorViewModel {
     @ObservationIgnored
     private var activeCropPreviewID: UUID?
     
+    /// Crop 편집 진입 이전에 선택되어 있던 Tool
+    @ObservationIgnored
+    private var previousToolBeforeCrop: PhotoEditorTool?
+    
     init(
         imageLoader: (any PhotoImageLoading)? = nil,
         editingEngine: (any PhotoEditing)? = nil,
@@ -254,7 +258,7 @@ final class PhotoEditorViewModel {
     
     /// Crop 영역을 초기화할 수 있는지 확인한다.
     var canResetCrop: Bool {
-        cropSession?.canReset ?? false
+        canInteractWithCrop && (cropSession?.canReset ?? false)
     }
     
     /// 현재 Crop 편집을 적용할 수 있는지 확인한다.
@@ -317,8 +321,30 @@ final class PhotoEditorViewModel {
     // MARK: - Editor Actions
     
     func selectTool(_ tool: PhotoEditorTool) {
+        
+        /// 1. 사진 로딩 중에는 Tool 변경 제한
+        guard !isLoading else {
+            return
+        }
+        
+        /// 2. Crop 편집 중에는 다른 Tool로 전환하지 않는다
+        guard !isCropping else {
+            return
+        }
+        
+        /// 3. Crop Tool 선택
+        if tool == .crop {
+            
+            beginCropEditing()
+            
+            return
+            
+        }
+        
+        /// 4. 일반 편집 Tool 선택
         selectedTool = tool
         
+        /// 5. Filter Thumbnail 준비
         if tool == .filters {
             
             prepareFilterThumbnails()
@@ -468,6 +494,12 @@ final class PhotoEditorViewModel {
             cropSession = nil
             
             invalidateCropPreview()
+            
+            previousToolBeforeCrop = nil
+            
+            if selectedTool == .crop {
+                selectedTool = .adjust
+            }
             
             photoID = UUID()
             
@@ -1070,17 +1102,22 @@ final class PhotoEditorViewModel {
     /// Crop 편집 세선을 시작한다
     func beginCropEditing() {
         
+        /// 1. Crop 편집 가능 여부 확인
         guard hasImage,
               isEditorActive,
               !isLoading,
               /// 중복 실행 방지
               /// 이미 Crop 편집 중인데 beginCropEditing()이 다시 호출되면 현재 Draft 상태가 초기화될 수 있다
               /// 이를 방지하기 위해 기존 세션이 없는 경우에만 새로운 세션을 생성한다
-              cropSession == nil
+              !isCropping
         else {
             return
         }
         
+        /// 2. 이전 Tool 저장
+        previousToolBeforeCrop = selectedTool == .crop ? .adjust : selectedTool
+        
+        /// 3. 현재 확장된 Crop 영역을 기반으로 새로운 편집 Session 생성
         /// 기존 Crop 영역을 전달하는 이유
         /// - 처음 Crop 편집을 시작할 때 .identity가 전달된다
         /// - 하지만 이미 Crop이 적용된 사진을 다시 편집하는 경우에는 이전 Crop 영역이 전달되어야 한다
@@ -1090,6 +1127,10 @@ final class PhotoEditorViewModel {
             cropRect: editState.transform.cropRect
         )
         
+        /// 4. Crop Tool 활성화
+        selectedTool = .crop
+        
+        /// 5. Crop이 적용되지 않은 Preview 준비
         /// Crop을 제외한 편집 이미지 준비
         prepareCropPreview()
         
@@ -1124,11 +1165,11 @@ final class PhotoEditorViewModel {
     /// ViewModel에서는 직접 비율 계산을 수행하지 않는다
     /// Session에 사용자 입력을 전달하고 변경된 상태를 저장하는 역할만 수행한다
     func selectCropAspectRatio(
-        _ aspectRatio: PhotoCropAspectRatio,
-        in imageSize: CGSize
+        _ aspectRatio: PhotoCropAspectRatio
     ) {
         
         guard canInteractWithCrop,
+              let imageSize = cropPreviewImageSize,
               var session = cropSession
         else {
             return
@@ -1153,7 +1194,9 @@ final class PhotoEditorViewModel {
     /// 기존 editState.transform.cropRect도 변경하지 않아야 한다
     func resetCrop() {
         
-        guard var session = cropSession else {
+        guard canInteractWithCrop,
+              var session = cropSession
+        else {
             return
         }
         
@@ -1170,19 +1213,18 @@ final class PhotoEditorViewModel {
     /// 현재 Crop 편집을 취소한다
     func cancelCrop() {
         
-        guard cropSession != nil else {
+        guard isCropping else {
             return
         }
         
-        cropSession = nil
-        
-        invalidateCropPreview()
+        finishCropEditing()
         
     }
     
     /// 현재 Draft Crop 영역을 실제 편집 상태에 반영한다
     func applyCrop() {
 
+        /// 1. Crop 적용 가능 여부 확인
         guard canInteractWithCrop,
               let session = cropSession,
               hasImage
@@ -1190,31 +1232,27 @@ final class PhotoEditorViewModel {
             return
         }
 
+        /// 2. 변경 사항이 없는 경우
         // 실제 변경 사항이 없는 경우
         // 렌더링 없이 편집 세션만 종료한다
         guard session.hasChanges else {
             
-            cropSession = nil
-            
-            invalidateCropPreview()
+            finishCropEditing()
 
             return
             
         }
 
+        /// 3. 확장할 Crop 영역 Snapshot
         let cropRect = session.draftCropRect
 
-        // Crop 편집 세션 종료
-        cropSession = nil
-        
-        /// Preview 이미지 및 작업 제거
-        invalidateCropPreview()
+        /// 4. Crop Session 종료
+        finishCropEditing()
 
+        /// 5. 확장된 편집 상태에 Crop 적용
         // 실제 편집 상태 변경
         updateTransform { state in
-            
             state.setCropRect(cropRect)
-            
         }
         
     }
@@ -1408,6 +1446,30 @@ final class PhotoEditorViewModel {
     /// 테스트용 대기 메서드
     func waitForCropPreviewPreparation() async {
         await cropPreviewTask?.value
+    }
+    
+    /// Crop 편집 Session을 종료하고 이전 Tool로 복귀한다
+    private func finishCropEditing() {
+        
+        /// 1. 복귀할 Tool 확인
+        let restoredTool = previousToolBeforeCrop ?? .adjust
+        
+        /// 2. Crop Session 종료
+        cropSession = nil
+        
+        /// 3. Preview 작업 및 리소스 정리
+        invalidateCropPreview()
+        
+        /// 4. 이전 Tool 정보 초기화
+        previousToolBeforeCrop = nil
+        
+        /// 5. 이전 편집 Tool 복귀
+        selectTool(
+            restoredTool == .crop
+                ? .adjust
+                : restoredTool
+        )
+        
     }
     
 }

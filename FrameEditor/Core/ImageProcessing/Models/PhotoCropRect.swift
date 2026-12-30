@@ -153,3 +153,73 @@ extension PhotoCropRect {
     }
     
 }
+
+// MARK: - Coordinate Transformation
+
+extension PhotoCropRect {
+    
+    /// Crop 영역을 시계 방향으로 90도 회전한다
+    func rotatedClockwise() -> PhotoCropRect {
+        
+        guard !isIdentity else {
+            return self
+        }
+        
+        return PhotoCropRect(
+            x: 1.0 - y - height,
+            y: x,
+            width: height,
+            height: width
+        )
+        
+    }
+    
+    /// Crop 영역을 반시계 방향으로 90도 회전한다
+    func rotatedCounterClockwise() -> PhotoCropRect {
+        
+        guard !isIdentity else {
+            return self
+        }
+        
+        return PhotoCropRect(
+            x: y,
+            y: 1.0 - x - width,
+            width: height,
+            height: width
+        )
+        
+    }
+    
+    /// Crop 영역을 좌우 반전한다
+    func flippedHorizontally() -> PhotoCropRect {
+        
+        guard !isIdentity else {
+            return self
+        }
+        
+        return PhotoCropRect(
+            x: 1.0 - x - width,
+            y: y,
+            width: width,
+            height: height
+        )
+        
+    }
+    
+    /// Crop 영역을 상하 반전한다.
+    func flippedVertically() -> PhotoCropRect {
+        
+        guard !isIdentity else {
+            return self
+        }
+        
+        return PhotoCropRect(
+            x: x,
+            y: 1.0 - y - height,
+            width: width,
+            height: height
+        )
+        
+    }
+    
+}

@@ -21,6 +21,8 @@ struct PhotoCropPanelView: View {
     
     let canApply: Bool
     
+    var canSelectAspectRatio: Bool = true
+    
     let onAspectRatioSelected: (PhotoCropAspectRatio) -> Void
     
     let onReset: () -> Void
@@ -142,21 +144,21 @@ private extension PhotoCropPanelView {
 
                 HStack(spacing: AppSpacing.xs) {
 
-                    ForEach(
-                        PhotoCropAspectRatio.allCases
-                    ) { aspectRatio in
+                    ForEach(PhotoCropAspectRatio.allCases) { aspectRatio in
 
                         PhotoCropOptionView(
                             aspectRatio: aspectRatio,
                             imageSize: imageSize,
                             isSelected:
-                                selectedAspectRatio == aspectRatio
-                        ) {
-
-                            onAspectRatioSelected(
-                                aspectRatio
-                            )
-                        }
+                                selectedAspectRatio == aspectRatio,
+                            action: {
+                                onAspectRatioSelected(aspectRatio)
+                            }
+                        )
+                        .disabled(!canSelectAspectRatio)
+                        .opacity(
+                            canSelectAspectRatio ? 1.0 : 0.45
+                        )
                         .id(aspectRatio)
                         
                     }

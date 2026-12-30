@@ -170,9 +170,7 @@ extension PhotoEditState {
     
     mutating func resetRotationAndFlip() {
         
-        transform.resetRotation()
-        transform.resetStraighten()
-        transform.resetFlip()
+        transform.resetRotationAndFlip()
         
     }
     

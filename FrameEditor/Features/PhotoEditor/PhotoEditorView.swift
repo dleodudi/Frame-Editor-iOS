@@ -223,7 +223,7 @@ private extension PhotoEditorView {
         )
     }
     
-    var canvasView: some View {
+    var normalCanvasView: some View {
         
         PhotoCanvasView(
             image: viewModel.displayImage,
@@ -248,6 +248,17 @@ private extension PhotoEditorView {
                 
             }
             
+        }
+        
+    }
+    
+    @ViewBuilder
+    var canvasView: some View {
+        
+        if viewModel.isCropping {
+            cropCanvasView
+        } else {
+            normalCanvasView
         }
         
     }
@@ -342,7 +353,11 @@ private extension PhotoEditorView {
     @ViewBuilder
     var toolPanelView: some View {
         
-        if viewModel.hasImage {
+        if viewModel.isCropping {
+            
+            cropPanelView
+        
+        } else if viewModel.hasImage {
             
             switch viewModel.selectedTool {
                 
@@ -486,6 +501,34 @@ private extension PhotoEditorView {
             onResetAll: {
                 viewModel.resetRotationAndFlip()
             }
+        )
+        
+    }
+    
+    var cropPanelView: some View {
+        
+        PhotoCropPanelView(
+            selectedAspectRatio:
+                viewModel.selectedCropAspectRatio,
+            imageSize:
+                viewModel.cropPreviewImageSize ?? .zero,
+            canReset:
+                viewModel.canResetCrop,
+            canApply:
+                viewModel.canApplyCrop,
+            canSelectAspectRatio:
+                viewModel.canInteractWithCrop,
+            onAspectRatioSelected: { aspectRatio in
+                viewModel.selectCropAspectRatio(
+                    aspectRatio
+                )
+            },
+            onReset:
+                viewModel.resetCrop,
+            onCancel:
+                viewModel.cancelCrop,
+            onApply:
+                viewModel.applyCrop
         )
         
     }

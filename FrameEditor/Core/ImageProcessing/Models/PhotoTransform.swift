@@ -140,6 +140,8 @@ extension PhotoTransform {
             rotation = rotation.clockwise
         }
         
+        cropRect = cropRect.rotatedClockwise()
+        
     }
 
     /// 화면에 표시된 이미지를 기준으로 반시계 방향 회전
@@ -150,6 +152,8 @@ extension PhotoTransform {
         } else {
             rotation = rotation.counterClockwise
         }
+        
+        cropRect = cropRect.rotatedCounterClockwise()
         
     }
 
@@ -174,12 +178,16 @@ extension PhotoTransform {
     mutating func toggleHorizontalFlip() {
 
         isFlippedHorizontally.toggle()
+        
+        cropRect = cropRect.flippedHorizontally()
 
     }
 
     mutating func toggleVerticalFlip() {
 
         isFlippedVertically.toggle()
+        
+        cropRect = cropRect.flippedVertically()
 
     }
 
@@ -195,10 +203,27 @@ extension PhotoTransform {
 
 extension PhotoTransform {
 
+    /// 회전 상태를 초기화하고 Crop 영역을 복원한다.
     mutating func resetRotation() {
 
+        /// 현재 화면 기준 회전 각도를 역변환한다.
+        switch displayRotationDegrees {
+            
+        case 90:
+            cropRect = cropRect.rotatedCounterClockwise()
+        case 180:
+            cropRect = cropRect
+                .rotatedClockwise()
+                .rotatedClockwise()
+        case 270:
+            cropRect = cropRect.rotatedClockwise()
+        default:
+            break
+            
+        }
+        
         rotation = .zero
-
+        
         straightenAngle = 0
         
     }
@@ -208,12 +233,31 @@ extension PhotoTransform {
         straightenAngle = 0
         
     }
-
+    
+    /// 반전 상태를 초기화하고 Crop 영역을 복원한다
     mutating func resetFlip() {
 
+        if isFlippedHorizontally {
+            cropRect = cropRect.flippedHorizontally()
+        }
+        
+        if isFlippedVertically {
+            cropRect = cropRect.flippedVertically()
+        }
+        
         isFlippedHorizontally = false
-
+        
         isFlippedVertically = false
+        
+    }
+    
+    /// Rotation과 Flip을 초기화한다
+    /// 기존 Crop 영역은 역변환하여 유지한다
+    mutating func resetRotationAndFlip() {
+        
+        resetFlip()
+        
+        resetRotation()
         
     }
 
